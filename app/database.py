@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS beds (
     admitting_diagnosis TEXT NOT NULL,
     allergies TEXT NOT NULL DEFAULT 'None',
     vte_history TEXT NOT NULL DEFAULT '[]',  -- Wells history items on record, JSON list (see clinical_engine.VTE_RECORD_ITEMS)
+    history TEXT NOT NULL DEFAULT '{}',      -- admission history for the spoken briefing, JSON (see SEED_HISTORY)
     risk_level TEXT NOT NULL DEFAULT 'GREEN' CHECK(risk_level IN ('GREEN', 'AMBER', 'RED')),
     latest_news2 INTEGER CHECK(latest_news2 IS NULL OR latest_news2 BETWEEN 0 AND 20),
     status TEXT NOT NULL DEFAULT 'ADMITTED' CHECK(status IN ('ADMITTED'))
@@ -104,10 +105,51 @@ SEED_BEDS = [
     ("P-22", "POST_OP", "Kavita Devi", 62, "F", "Day 2 post-laparotomy", "Sulfa", "AMBER", None, "ADMITTED"),
     ("P-19", "POST_OP", "Mohammed Irfan", 49, "M", "Day 1 post-appendectomy", "None", "GREEN", 0, "ADMITTED"),
     ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "ADMITTED"),
+    ("P-08", "POST_OP", "Prakash Reddy", 56, "M", "Day 4 post Whipple's pancreaticoduodenectomy", "None", "GREEN", 0, "ADMITTED"),
 ]
 # Wells DVT history on the patient record (recorded once at admission, used on every round).
-SEED_VTE_HISTORY = {"P-15": ["wells_previous_dvt"]}
-SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4}
+SEED_VTE_HISTORY = {"P-15": ["wells_previous_dvt"], "P-08": ["wells_active_cancer"]}
+SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4, "P-08": 5}
+
+# Admission history, read out by "Hey Wardy, history of bed P-22" (or just "Bed P-22") before the readings.
+# Post-op: surgery_days_ago becomes surgery_date at seed time, so the post-op day stays right as days pass.
+# procedure_key / condition_key pick the "watch for" teaching note in clinical_engine.BRIEFING_NOTES.
+SEED_HISTORY = {
+    "C-14": dict(complaint="3 days of high fever with chills and pain in the right upper abdomen",
+                 story="Vomited twice on the way in. Looked flushed and unwell in triage.",
+                 comorbidities=["type 2 diabetes on metformin"], condition_key="fever_abdominal_pain",
+                 plan="Blood cultures before antibiotics, ultrasound of the abdomen, LFTs and lipase"),
+    "C-08": dict(complaint="4 days of cough with yellow sputum, fever and breathlessness",
+                 story="Wheezing on admission. Right lower zone consolidation on the chest X-ray.",
+                 comorbidities=["hypertension", "a 30 pack-year smoking history, now stopped"], condition_key="pneumonia",
+                 plan="IV antibiotics started, oxygen to keep sats 94 to 98, repeat chest X-ray in 48 hours"),
+    "C-03": dict(complaint="5 days of fever with body aches and a rash",
+                 story="Dengue NS1 positive. Platelets 92,000 on admission.",
+                 comorbidities=[], condition_key="dengue",
+                 plan="Oral fluids, daily platelets and haematocrit, no NSAIDs"),
+    "P-22": dict(procedure="emergency laparotomy with adhesiolysis and small-bowel resection",
+                 indication="adhesive small-bowel obstruction", surgery_days_ago=2, anaesthesia="general anaesthesia",
+                 intraop="Blood loss about 400 ml. No intra-operative complications.",
+                 drains=["pelvic drain"], lines=["NG tube on free drainage", "urinary catheter"],
+                 comorbidities=["hypertension"], procedure_key="laparotomy_resection",
+                 plan="Nil by mouth, IV fluids, chart drain and NG output, mobilise"),
+    "P-19": dict(procedure="laparoscopic appendicectomy", indication="acute appendicitis, not perforated",
+                 surgery_days_ago=1, anaesthesia="general anaesthesia", intraop="Minimal blood loss.",
+                 drains=[], lines=[], comorbidities=[], procedure_key="appendicectomy",
+                 plan="Oral diet, oral analgesia, likely discharge tomorrow"),
+    "P-15": dict(procedure="right total hip replacement", indication="osteoarthritis of the right hip",
+                 surgery_days_ago=3, anaesthesia="spinal anaesthesia", intraop="Blood loss about 500 ml.",
+                 drains=[], lines=[], comorbidities=["hypertension", "a left leg DVT in 2019"],
+                 procedure_key="hip_replacement",
+                 plan="Physiotherapy twice a day, VTE prophylaxis, hip precautions"),
+    "P-08": dict(procedure="Whipple's pancreaticoduodenectomy", indication="periampullary carcinoma",
+                 surgery_days_ago=4, anaesthesia="general anaesthesia with an epidural",
+                 intraop="Blood loss about 600 ml, one unit transfused.",
+                 drains=["a drain beside the pancreatic anastomosis"],
+                 lines=["NG tube", "urinary catheter", "central line"],
+                 comorbidities=["diabetes, newly on insulin"], procedure_key="pancreatectomy",
+                 plan="Drain fluid amylase today, sliding-scale insulin, NG clamp trial"),
+}
 
 # Baseline admission observations for the pre-scored beds. Their NEWS2 is
 # computed by the engine at seed time and must equal the seeded latest_news2.
@@ -120,6 +162,8 @@ SEED_BASELINES = {
                  pulse_rate=78, temperature_c=36.9, consciousness_acvpu="A", urine_output_6h_ml=420),
     "P-15": dict(respiration_rate=16, spo2_percent=97, on_supplemental_o2=False, systolic_bp=134, diastolic_bp=82,
                  pulse_rate=84, temperature_c=37.0, consciousness_acvpu="A", urine_output_6h_ml=380),
+    "P-08": dict(respiration_rate=16, spo2_percent=97, on_supplemental_o2=False, systolic_bp=128, diastolic_bp=78,
+                 pulse_rate=86, temperature_c=37.2, consciousness_acvpu="A", urine_output_6h_ml=300, drain_output_ml=80),
 }
 
 _version_lock = threading.Lock()
@@ -182,28 +226,53 @@ def init_db() -> None:
             conn.execute("ALTER TABLE beds ADD COLUMN vte_history TEXT NOT NULL DEFAULT '[]'")
             for bed_id, items in SEED_VTE_HISTORY.items():
                 conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(items), bed_id))
+        if "history" not in {r[1] for r in conn.execute("PRAGMA table_info(beds)")}:
+            # Databases created before the spoken briefing: add the column, the history and the new P-08 bed.
+            conn.execute("ALTER TABLE beds ADD COLUMN history TEXT NOT NULL DEFAULT '{}'")
+            have = {r[0] for r in conn.execute("SELECT bed_id FROM beds")}
+            if have:
+                for row in SEED_BEDS:
+                    if row[0] in have:
+                        conn.execute("UPDATE beds SET history=? WHERE bed_id=?", (_history_json(conn, row[0]), row[0]))
+                    else:
+                        _seed_bed(conn, row)
         if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
             _seed(conn)
         conn.commit()
     bump_version()
 
 
-def _seed(conn: sqlite3.Connection) -> None:
-    for row in SEED_BEDS:
-        bed_id = row[0]
-        conn.execute(
-            """INSERT INTO beds (bed_id, ward_type, patient_name, age, sex, admission_date,
-               admitting_diagnosis, allergies, risk_level, latest_news2, status)
-               VALUES (?, ?, ?, ?, ?, date('now', ?), ?, ?, ?, ?, ?)""",
-            (*row[:5], f"-{SEED_ADMIT_DAYS_AGO[bed_id]} days", *row[5:]),
-        )
-        conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(SEED_VTE_HISTORY.get(bed_id, [])), bed_id))
-    for bed_id, obs in SEED_BASELINES.items():
+def _history_json(conn: sqlite3.Connection, bed_id: str) -> str:
+    h = dict(SEED_HISTORY.get(bed_id, {}))
+    days = h.pop("surgery_days_ago", None)
+    if days is not None:
+        h["surgery_date"] = conn.execute("SELECT date('now', ?)", (f"-{days} days",)).fetchone()[0]
+    return json.dumps(h)
+
+
+def _seed_bed(conn: sqlite3.Connection, row: tuple) -> None:
+    bed_id = row[0]
+    conn.execute(
+        """INSERT INTO beds (bed_id, ward_type, patient_name, age, sex, admission_date,
+           admitting_diagnosis, allergies, risk_level, latest_news2, status)
+           VALUES (?, ?, ?, ?, ?, date('now', ?), ?, ?, ?, ?, ?)""",
+        (*row[:5], f"-{SEED_ADMIT_DAYS_AGO[bed_id]} days", *row[5:]),
+    )
+    conn.execute("UPDATE beds SET vte_history=?, history=? WHERE bed_id=?",
+                 (json.dumps(SEED_VTE_HISTORY.get(bed_id, [])), _history_json(conn, bed_id), bed_id))
+    obs = SEED_BASELINES.get(bed_id)
+    if obs:
         bed = dict(conn.execute("SELECT * FROM beds WHERE bed_id=?", (bed_id,)).fetchone())
+        bed["vte_history"] = json.loads(bed["vte_history"])
         scenario = "CASUALTY" if bed["ward_type"] == "CASUALTY" else "POST_OP"
         a = engine.assess(obs, scenario, bed)
         assert a.news2 == bed["latest_news2"] and a.risk == bed["risk_level"], (bed_id, a.news2, a.risk)
         insert_entry(conn, bed_id, scenario, "Seeded admission baseline observations", obs, a, voice=False)
+
+
+def _seed(conn: sqlite3.Connection) -> None:
+    for row in SEED_BEDS:
+        _seed_bed(conn, row)
 
 
 def reset_demo() -> None:
@@ -291,8 +360,9 @@ def _rows(sql: str, args=()) -> List[Dict]:
     with get_conn() as conn:
         rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
     for r in rows:
-        if isinstance(r.get("vte_history"), str):
-            r["vte_history"] = json.loads(r["vte_history"])
+        for k in ("vte_history", "history"):
+            if isinstance(r.get(k), str):
+                r[k] = json.loads(r[k])
     return rows
 
 

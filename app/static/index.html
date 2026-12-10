@@ -68,6 +68,13 @@ button{font:inherit}
 .vte{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-4px 0 12px}
 .vte button{border:1px solid var(--line);background:var(--chip);color:var(--muted);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer}
 .vte button.on{background:var(--amber-soft);color:var(--amber);border-color:var(--amber);font-weight:700}
+.hx{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;font-size:13px}
+.hx>summary{cursor:pointer;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;list-style:none}
+.hx>summary::-webkit-details-marker{display:none}
+.hx>summary button{border:1px solid var(--line);background:var(--chip);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer;font-weight:600}
+.hx dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:0;padding:0 10px 8px}
+.hx dt{color:var(--muted)}.hx dd{margin:0}
+.hx .watch{margin:0 10px 10px;padding:7px 10px;border-radius:8px;background:var(--amber-soft);color:var(--text, inherit);border-left:3px solid var(--amber)}
 .modes{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .modes button{flex:1;min-width:90px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:7px;font-size:13px;cursor:pointer}
 .modes button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -94,7 +101,7 @@ button{font:inherit}
 .typer{display:flex;gap:6px;margin-bottom:12px}
 .typer input{flex:1;min-width:0;font:inherit;font-size:13.5px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
 .convo{max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px}
-.msg{padding:8px 11px;border-radius:10px;font-size:13.5px;max-width:92%;overflow-wrap:anywhere}
+.msg{padding:8px 11px;border-radius:10px;font-size:13.5px;max-width:92%;overflow-wrap:anywhere;white-space:pre-line}
 .msg.doc{align-self:flex-end;background:var(--chip);border:1px solid var(--line)}
 .msg.ai{background:var(--accent-soft)}
 .msg.bad{background:var(--red-soft);color:var(--red)}
@@ -173,6 +180,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
     <div class="card">
       <div class="pt"><div><b id="pName">—</b><div class="hint" id="pMeta"></div></div><span class="allergy" id="pAllergy"></span></div>
       <div class="vte" id="vte" aria-label="DVT history on record"></div>
+      <details class="hx" id="hx" open><summary><span>📋 Patient history</span><button type="button" id="briefBtn" title="Wardy reads the history aloud. By voice: &quot;Hey Wardy, history of bed P-22&quot;, or just &quot;Bed P-22&quot;">🔊 Brief me</button></summary><div id="hxBody"></div></details>
       <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button></div>
       <div class="hfrow"><button class="hfbtn" id="hfBtn" disabled>🎧 Hands-free: Off</button><span class="hint" id="hfState">Checking hands-free…</span></div>
       <div class="engine" id="engine" role="radiogroup" aria-label="Voice input engine">
@@ -309,7 +317,7 @@ async function selectBed(id){S.sel=id;store.set('wg-bed',id);renderBoard();await
 function bed(){return S.beds.find(b=>b.bed_id===S.sel)}
 function mode(){const b=bed();return S.mode[S.sel]||(b?defaultMode(b):'CASUALTY')}
 async function loadDetail(){
-  S.detail=await api('/api/beds/'+S.sel);
+  [S.detail,S.brief]=await Promise.all([api('/api/beds/'+S.sel),api('/api/beds/'+S.sel+'/briefing')]);
   if(S.detail.draft&&!S.resp[S.sel]){S.mode[S.sel]=S.detail.draft.scenario}
   renderWorkspace();
 }
@@ -320,6 +328,8 @@ async function toggleVte(k){
   renderWorkspace();
 }
 document.addEventListener('click',ev=>{const t=ev.target.closest('#vte button[data-k]');if(t)toggleVte(t.dataset.k)});
+$('briefBtn').onclick=ev=>{ev.preventDefault();ev.stopPropagation(); // a tap here, not a toggle of the panel
+  const r=S.brief;if(!r)return;say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:''));S.speech=speakReply(r)};
 function renderWorkspace(){
   const b=S.detail.bed;
   $('pName').textContent=`${b.bed_id} · ${b.patient_name}, ${b.age}${b.sex}`;
@@ -327,6 +337,8 @@ function renderWorkspace(){
   const al=$('pAllergy');al.textContent=b.allergies==='None'?'No known allergies':'⚠ Allergy: '+b.allergies;al.className='allergy'+(b.allergies==='None'?' none':'');
   const vh=b.vte_history||[];
   $('vte').innerHTML='<span class="hint" title="Counts in every Wells score unless a round says otherwise">DVT history on record (Wells):</span>'+Object.entries(VTE).map(([k,l])=>`<button data-k="${k}" class="${vh.includes(k)?'on':''}" aria-pressed="${vh.includes(k)}">${vh.includes(k)?'✓ ':''}${l}</button>`).join('');
+  const bf=S.brief&&S.brief.briefing;
+  $('hxBody').innerHTML=bf?`<dl>${bf.sections.map(x=>`<dt>${esc(x.label)}</dt><dd>${esc(x.text)}</dd>`).join('')}</dl>`+(bf.teaching_note?`<div class="watch"><b>Watch for:</b> ${esc(bf.teaching_note)}</div>`:''):'';
   document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===mode()));
   renderSim();renderScores();renderIsbar();
   const r=S.resp[S.sel];$('confirmRow').classList.toggle('hidden',!(r&&r.status==='awaiting_confirm'));
@@ -382,6 +394,11 @@ async function sendTurn(text,who='Doctor',detectedLang=null){
   let r;
   try{r=await api('/api/rounds/turn',{method:'POST',body:JSON.stringify({bed_id:S.sel,scenario_mode:mode(),transcript:text,language:lang()})})}
   catch(e){say('bad','Error',e.message);return}
+  if(r.status==='briefing'){ // "history of bed C-14": switch to that bed, read the history, record nothing
+    if(r.bed_id!==S.sel)await selectBed(r.bed_id);
+    say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:''));
+    S.speech=speakReply(r);return r;
+  }
   const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
   say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
   S.speech=speakReply(r); // hands-free mode waits on this before listening again
@@ -467,6 +484,11 @@ async function speak(text,{force=false,language=null,translate=true}={}){
 let speakSeq=0; // bumped whenever newer speech or the mic takes over, so a stale pearl never plays
 async function speakReply(r){
   const my=++speakSeq;
+  if(r.status==='briefing'){ // patient history and its teaching note: English, never machine-translated
+    await speak(r.talkback,{language:'en-IN',translate:false});
+    if(my===speakSeq&&r.teaching_note)await speak('Watch for. '+r.teaching_note,{language:'en-IN',translate:false});
+    return;
+  }
   await speak(r.talkback);
   if(my!==speakSeq)return;
   const pearl=r.status==='confirmed'&&r.assessment&&r.assessment.teaching_pearl;

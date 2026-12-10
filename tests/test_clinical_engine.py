@@ -387,7 +387,7 @@ def test_zero_key_endpoints(client):
     s = client.get("/api/config/status")
     assert s.status_code == 200 and s.json()["sarvam_configured"] is False and s.json()["gemini_configured"] is False
     b = client.get("/api/beds")
-    assert b.status_code == 200 and len(b.json()) == 6
+    assert b.status_code == 200 and len(b.json()) == 7
     stt = client.post("/api/voice/stt", files={"audio": ("t.wav", b"RIFF0000", "audio/wav")})
     assert stt.status_code == 200 and stt.json()["status"] == "key_not_set"
     tts = client.post("/api/voice/tts", json={"text": "hello"})
@@ -468,7 +468,7 @@ def test_scenario_4_postop_p15_green_no_escalation(client):
     assert t3["status"] == "confirmed" and t3["escalation_id"] is None
     assert client.get("/api/escalations?bed_id=P-15").json() == []
     snap = client.get("/api/db/snapshot").json()
-    assert snap["tables"]["beds"]["count"] == 6
+    assert snap["tables"]["beds"]["count"] == 7
 
 
 def test_discharge_is_not_available(client):
@@ -597,3 +597,66 @@ def test_old_database_gets_vte_column(tmp_path, monkeypatch):
     db.init_db()
     assert db.get_bed("P-15")["vte_history"] == ["wells_previous_dvt"]
     assert db.get_bed("P-22")["vte_history"] == []
+
+
+# ------------------------------------------------------------- spoken briefing ("history of bed P-22")
+
+@pytest.mark.parametrize("text,want", [
+    ("history of bed C-14", "C-14"), ("Give me the history of bed P 08", "P-08"), ("Bed P 22", "P-22"),
+    ("bed number p 22 please", "P-22"), ("brief me", "P-22"), ("tell me about C 8", "C-08"),
+    ("P-15 ka history batao", "P-15"), ("pulse", None), ("hello", None), ("Bed P 22 is next to the window", None),
+])
+def test_briefing_target(text, want):
+    assert e.briefing_target(text, "P-22") == want
+
+
+def test_post_op_briefing_has_the_operation_day_drains_and_a_watch_note(client):
+    r = client.get("/api/beds/P-08/briefing").json()
+    assert r["status"] == "briefing" and r["bed_id"] == "P-08"
+    t = r["talkback"]
+    assert "Day 4 after Whipple's pancreaticoduodenectomy" in t and "Admitted 5 days ago" in t
+    assert "drain beside the pancreatic anastomosis" in t and "No known allergies" in t
+    assert "amylase" in r["teaching_note"] and "3 times the upper limit" in r["teaching_note"]
+    labels = {s["label"]: s["text"] for s in r["briefing"]["sections"]}
+    assert labels["DVT history on record"] == "Active cancer" and labels["Post-op day"].startswith("Day 4")
+
+
+def test_casualty_briefing_has_the_complaint_and_allergy(client):
+    r = client.get("/api/beds/C-08/briefing").json()
+    assert "Wheezing on admission" in r["talkback"] and "Admitted yesterday with 4 days of cough" in r["talkback"]
+    assert "CURB-65" in r["teaching_note"]
+    assert "Allergy: Penicillin" in client.get("/api/beds/C-14/briefing").json()["talkback"]
+
+
+def test_asking_for_history_records_nothing_and_can_switch_bed(client):
+    before = client.get("/api/beds/P-22").json()["latest_entry"]
+    turn = lambda t: client.post("/api/rounds/turn", json={"bed_id": "P-22", "scenario_mode": "POST_OP", "transcript": t}).json()
+    r = turn("Bed P 22")
+    assert r["status"] == "briefing" and r["bed_id"] == "P-22" and "Day 2 after emergency laparotomy" in r["talkback"]
+    r = turn("history of bed C-14")  # another bed: answered for that bed, not rejected as a mismatch
+    assert r["status"] == "briefing" and r["bed_id"] == "C-14"
+    assert turn("Bed P 30")["status"] == "rejected"
+    assert turn("Bed C 14, pulse 104")["status"] == "rejected"  # values for another bed are still refused
+    assert client.get("/api/beds/P-22").json()["latest_entry"] == before
+
+
+def test_briefing_reminds_about_a_round_waiting_for_confirm(client):
+    turn = lambda t: client.post("/api/rounds/turn", json={"bed_id": "P-19", "scenario_mode": "POST_OP", "transcript": t}).json()
+    r = turn("RR 14, sats 98 on room air, BP 124 by 80, pulse 78, temperature 36.9, alert, urine 420 ml in 6 hours")
+    assert r["status"] == "awaiting_confirm"
+    assert turn("brief me")["talkback"].endswith("say confirm to save it.")
+    assert turn("confirm")["status"] == "confirmed"
+
+
+def test_old_database_gets_history_and_the_new_bed(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA.replace("    history TEXT NOT NULL DEFAULT '{}',      -- admission history for the spoken briefing, JSON (see SEED_HISTORY)\n", ""))
+    conn.execute("INSERT INTO beds (bed_id, ward_type, patient_name, age, sex, admission_date, admitting_diagnosis) "
+                 "VALUES ('P-22', 'POST_OP', 'Test', 60, 'F', date('now'), 'Post-op')")
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    db.init_db()
+    assert db.get_bed("P-22")["history"]["procedure_key"] == "laparotomy_resection"
+    assert db.get_bed("P-08")["history"]["procedure_key"] == "pancreatectomy"

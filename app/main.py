@@ -226,6 +226,15 @@ def _turn_response(status: str, bed_id: str, talkback: str, **extra) -> Dict:
     return {"status": status, "bed_id": bed_id, "talkback": talkback, **extra}
 
 
+@app.get("/api/beds/{bed_id}/briefing")
+def bed_briefing(bed_id: str):
+    """The spoken history WardGuard reads before a round: operation, post-op day, drains, background,
+    allergies, last scores, and a 'watch for' teaching note. English only, never machine-translated."""
+    if not db.get_bed(bed_id):
+        raise HTTPException(404, "Unknown bed")
+    return _briefing_response(bed_id)
+
+
 @app.post("/api/rounds/turn")
 def round_turn(req: TurnRequest):
     bed = db.get_bed(req.bed_id)
@@ -255,6 +264,11 @@ def round_turn(req: TurnRequest):
                                   missing=engine.missing_fields(req.scenario_mode, draft["fields"]), fields=draft["fields"])
 
         parsed = engine.parse_transcript(text, req.scenario_mode)
+        # "History of bed C-14" / "Brief me" / just "Bed P-22": read out the history, record nothing.
+        # Checked before the bed-mismatch rule, so asking about another bed switches to it.
+        target = None if (parsed.fields or parsed.negated_abdomen) else engine.briefing_target(text, req.bed_id)
+        if target:
+            return _briefing_response(target, draft if target == req.bed_id else None)
         if parsed.mentioned_bed and parsed.mentioned_bed != req.bed_id:
             msg = f"You said Bed {parsed.mentioned_bed}, but Bed {req.bed_id} is open. Nothing was recorded. Please select the right bed."
             db.log_rejection(req.bed_id, {"reason": "bed_mismatch", "heard_bed": parsed.mentioned_bed, "transcript": text})
@@ -296,6 +310,18 @@ def round_turn(req: TurnRequest):
         draft["status"] = "awaiting_confirm"
         return _turn_response("awaiting_confirm", req.bed_id, engine.readback(req.bed_id, draft["fields"], a, req.scenario_mode),
                               parsed=parsed.fields, fields=draft["fields"], missing=[], assessment=a.to_dict())
+
+
+def _briefing_response(bed_id: str, draft: Optional[Dict] = None) -> Dict:
+    bed = db.get_bed(bed_id)
+    if not bed:
+        return _turn_response("rejected", bed_id, f"There is no Bed {bed_id} on this ward. Nothing was recorded.",
+                              errors=[{"field": "bed_id", "value": bed_id, "rule": "must be a bed on this ward"}])
+    b = engine.briefing(bed, db.latest_entry(bed_id))
+    talk = b["spoken"]
+    if draft and draft.get("status") == "awaiting_confirm":
+        talk += " Your round is still waiting: say confirm to save it."
+    return _turn_response("briefing", bed_id, talk, briefing=b, teaching_note=b["teaching_note"])
 
 
 def _do_confirm(bed: Dict, draft: Dict, voice_confirmed: bool) -> Dict:

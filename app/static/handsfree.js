@@ -279,12 +279,9 @@
       const id = (m[1] + '-' + m[2]).toUpperCase();
       if (S.beds.some(b => b.bed_id === id)) {
         if (id !== S.sel) await selectBed(id);
-        text = text.slice(m[0].length).trim();
-        if (!text) {
-          const b = S.beds.find(x => x.bed_id === id);
-          await speakAndWait(`Bed ${id}, ${b.patient_name}.`);
-          return goWake();
-        }
+        // "Bed P-22" on its own is sent whole: WardGuard answers with the patient's history (a briefing)
+        const rest = text.slice(m[0].length).trim();
+        if (rest) text = rest;
       }
     }
     setState('thinking');
@@ -293,11 +290,6 @@
     refresh();
     // WardGuard waits for "Hey Wardy" again; the hint says how to answer if it asked something
     goWake(true, !!(r && ['need_more', 'awaiting_confirm', 'rejected'].includes(r.status)));
-  }
-  async function speakAndWait(t) {
-    setState('speaking');
-    say('ai', 'WardGuard', t);
-    await speak(t);
   }
   // sendTurn() starts the talkback; show "speaking" while it plays
   const origSendTurn = window.sendTurn;

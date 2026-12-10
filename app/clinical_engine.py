@@ -757,3 +757,144 @@ DEMO_SCRIPTS = {
         "Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml",
         "Confirm"]},
 }
+
+
+# ---------------------------------------------------------------- spoken briefing ("history of bed P-22")
+# Read out before the readings so the doctor knows who is in the bed. Spoken in English and never
+# machine-translated: free-text history, procedure and drug names are too easy for a translator to mangle.
+
+# "Watch for" teaching notes, keyed by the history's procedure_key (post-op) or condition_key (casualty).
+BRIEFING_NOTES = {
+    "pancreatectomy": (
+        "After a pancreatectomy, send drain fluid amylase from day 3: more than 3 times the upper limit of normal "
+        "serum amylase means a pancreatic fistula (ISGPS 2016). Blood in the drain or NG tube can be a sentinel bleed "
+        "before a major haemorrhage, so tell the senior at once. Check blood glucose, and think of delayed gastric "
+        "emptying if NG output stays high."),
+    "laparotomy_resection": (
+        "After a bowel resection, an anastomotic leak most often shows between day 3 and day 7: fever, a rising pulse, "
+        "worsening abdominal pain, or bilious or faeculent drain fluid. Ileus usually settles by day 3 to 5, so chart "
+        "NG output and ask about flatus."),
+    "appendicectomy": (
+        "After an appendicectomy, fever after day 3, new pelvic pain or diarrhoea suggests a pelvic or "
+        "intra-abdominal collection. Check the port sites for infection."),
+    "hip_replacement": (
+        "After a hip replacement, keep hip precautions to prevent dislocation, check Hb for blood loss, continue VTE "
+        "prophylaxis, and check sensation and movement of the foot for sciatic nerve injury."),
+    "fever_abdominal_pain": (
+        "Fever with right upper abdominal pain: think cholangitis or a liver abscess. Screen for sepsis with qSOFA and "
+        "lactate, and take blood cultures before the first antibiotic dose."),
+    "pneumonia": (
+        "Score pneumonia severity with CURB-65: confusion, urea above 7, respiratory rate 30 or more, systolic BP below "
+        "90 or diastolic 60 or less, and age 65 or more. New wheeze: look for bronchospasm and ask about COPD."),
+    "dengue": (
+        "Dengue: the critical phase starts around the time the fever settles, usually day 3 to 7. Warning signs are "
+        "abdominal pain, persistent vomiting, bleeding gums, lethargy, a large liver, and a rising haematocrit with a "
+        "falling platelet count."),
+}
+
+_BRIEF_WORDS = (r"\b(?:history|histories|brief|briefing|background|details?|summary|summari[sz]e|tell me about|"
+                r"who is|who's|case|patient info|itihaas|itihas|batao|bataiye|bataao)\b")
+_ANY_BED = r"\b(?:bed\s*(?:number\s*|no\.?\s*)?)?([cp])\s*[-.]?\s*(\d{1,3})\b"
+_FILLER = r"\b(?:bed|number|no|please|the|of|for|in|on|give|me|patient|okay|ok|hey|now|next|go|to|wardy)\b"
+
+
+def briefing_target(text: str, current_bed: str) -> Optional[str]:
+    """Bed to brief on, or None. Asked for ("history of bed C-14", "brief me on P 8") or just a bed named on its
+    own ("Bed P-22"). Only call this when the turn carried no clinical values."""
+    t = text.lower()
+    m = re.search(_ANY_BED, t)
+    bed = f"{m.group(1).upper()}-{int(m.group(2)):02d}" if m else None
+    if re.search(_BRIEF_WORDS, t):
+        return bed or current_bed
+    if bed:
+        rest = re.sub(_FILLER, " ", re.sub(_ANY_BED, " ", t))
+        if not re.sub(r"[^a-z0-9]", "", rest):
+            return bed
+    return None
+
+
+def _days_since(iso: Optional[str]) -> Optional[int]:
+    import datetime as dt
+    try:
+        return (dt.date.today() - dt.date.fromisoformat(str(iso)[:10])).days
+    except (TypeError, ValueError):
+        return None
+
+
+def _ago(days: Optional[int]) -> str:
+    return "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago" if days else ""
+
+
+def _join(items: List[str]) -> str:
+    items = [i for i in items if i]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def _cap(t: str) -> str:
+    return t[:1].upper() + t[1:]
+
+
+def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
+    """Spoken history for a bed, plus on-screen sections and a 'watch for' teaching note."""
+    h = bed.get("history") or {}
+    if isinstance(h, str):
+        import json
+        h = json.loads(h)
+    who = {"M": "man", "F": "woman"}.get(bed.get("sex"), "patient")
+    post_op = bed.get("ward_type") == "POST_OP"
+    admitted = _days_since(bed.get("admission_date"))
+    sections: List[Tuple[str, str]] = []
+    spoken = [f"Bed {bed['bed_id']}, {bed['patient_name']}, {bed['age']}-year-old {who}."]
+
+    if post_op and h.get("procedure"):
+        pod = _days_since(h.get("surgery_date"))
+        op = f"{h['procedure']}" + (f" for {h['indication']}" if h.get("indication") else "")
+        lead = f"Operated today: {op}" if pod == 0 else f"Day {pod} after {op}" if pod else _cap(op)
+        spoken.append(lead + (f", under {h['anaesthesia']}." if h.get("anaesthesia") else "."))
+        sections.append(("Operation", _cap(op) + (f" · {h['anaesthesia']}" if h.get("anaesthesia") else "")))
+        sections.append(("Post-op day", f"Day {pod}" + (f" · in hospital {admitted} day{'s' if admitted != 1 else ''}" if admitted else ""))
+                        if pod is not None else ("Post-op day", "not recorded"))
+        if admitted is not None:
+            spoken.append(f"Admitted {_ago(admitted)}.")
+        if h.get("intraop"):
+            spoken.append(h["intraop"])
+            sections.append(("In theatre", h["intraop"]))
+        tubes = list(h.get("drains") or []) + list(h.get("lines") or [])
+        if tubes:
+            spoken.append(f"{_join(tubes)} in place.")
+            spoken[-1] = _cap(spoken[-1])
+            sections.append(("Drains and lines", _cap(", ".join(tubes))))
+    else:
+        diagnosis = bed["admitting_diagnosis"].replace("&", "and")
+        came = h.get("complaint") or diagnosis[:1].lower() + diagnosis[1:]
+        spoken.append(f"Admitted {_ago(admitted) or 'recently'} with {came}.")
+        if h.get("complaint"):
+            spoken.append(f"Working diagnosis: {diagnosis[:1].lower() + diagnosis[1:]}.")
+            sections.append(("Presenting complaint", _cap(h["complaint"])))
+        sections.append(("Working diagnosis", diagnosis))
+        if h.get("story"):
+            spoken.append(h["story"])
+            sections.append(("History", h["story"]))
+
+    if h.get("comorbidities"):
+        spoken.append(f"Background: {_join(h['comorbidities'])}.")
+        sections.append(("Background", _cap(", ".join(h["comorbidities"]))))
+    allergy = bed.get("allergies") or "None"
+    spoken.append("No known allergies." if allergy == "None" else f"Allergy: {allergy}.")
+    sections.append(("Allergies", allergy if allergy != "None" else "No known allergies"))
+    rec = [VTE_RECORD_ITEMS[k] for k in record_vte(bed)]
+    if rec:
+        sections.append(("DVT history on record", ", ".join(rec)))
+    if h.get("plan"):
+        sections.append(("Plan", h["plan"]))
+    if latest and latest.get("news2_score") is not None:
+        flags = [f"Wells DVT {latest['wells_dvt_risk'].lower()}" if latest.get("wells_dvt_risk") == "HIGH" else "",
+                 "AKI flag" if latest.get("aki_flag") else ""]
+        last = f"NEWS2 {latest['news2_score']}, risk {bed.get('risk_level', '')}" + "".join(f", {x}" for x in flags if x)
+        spoken.append(f"Last recorded: {last}.")
+        sections.append(("Last recorded", last))
+    spoken.append("Ready for today's readings." if post_op else "Go ahead with the readings.")
+
+    note = BRIEFING_NOTES.get(h.get("procedure_key") or h.get("condition_key") or "")
+    return {"bed_id": bed["bed_id"], "spoken": " ".join(spoken), "teaching_note": note,
+            "sections": [{"label": l, "text": t} for l, t in sections]}

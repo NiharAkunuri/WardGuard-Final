@@ -64,6 +64,16 @@ The engine and model (about 47 MB, checksum-pinned) are downloaded by `scripts/f
 - Open that URL in Chrome on Android and choose **Add to Home screen**, or **Share → Add to Home Screen** in Safari on iOS.
 - The screen is kept awake while hands-free is on. A web app cannot listen with the screen locked; that needs a native wrapper, which is the next step.
 
+## Patient briefing: "Hey Wardy, history of bed P-22"
+
+Before taking readings, ask Wardy who is in the bed. Say **"history of bed C-14"**, **"brief me"**, or just the bed on its own (**"Bed P-22"**). Wardy switches to that bed, reads the history aloud, and records nothing.
+- **Post-op beds:** the operation and why it was done, the anaesthetic, the post-op day (counted from the surgery date, so it stays right), days in hospital, blood loss and theatre events, drains and lines, background, allergies, and the last NEWS2 and flags.
+- **Casualty beds:** what the patient came in with (e.g. *"wheezing on admission"*), the working diagnosis, background, allergies and the last scores.
+- **Watch for:** a teaching note for the operation or condition, read after the history. For example, after a Whipple's pancreatectomy: send drain fluid amylase from day 3; more than 3 times the upper limit of normal serum amylase means a pancreatic fistula (ISGPS 2016); blood in the drain can be a sentinel bleed.
+- The same history is on screen in the **📋 Patient history** panel, with a **🔊 Brief me** button. API: `GET /api/beds/{bed_id}/briefing`.
+- The briefing is spoken in **English and never machine-translated**, like the teaching pearl. Free-text history, operation and drug names are too easy for a translator to mangle.
+- New demo bed **P-08**: Prakash Reddy, 56M, day 4 after a Whipple's pancreaticoduodenectomy, with active cancer on his DVT record.
+
 ## Optional: Sarvam AI voice (better Indian-language STT and TTS)
 
 1. Create a key at **dashboard.sarvam.ai → API Keys**.
@@ -195,6 +205,7 @@ docs/scenario_pack.html printable scenario pack for judges
 ## Limitations (honest notes for judges)
 - The parser is rule-based, by design: the same input always gives the same output. It covers common Indian ward phrasing, not every possible sentence. Anything it can't parse is asked for again, never guessed.
 - Wells history items are kept on the demo patient record and can be toggled on the patient card. In a hospital they would be pulled from the HIS record. The AKI flag is a bedside early warning (< 200 ml urine in 6 h), not a KDIGO diagnosis, which also needs creatinine and body weight.
+- Patient histories for the briefing are demo data seeded with the beds. In a hospital they would come from the HIS admission and operation notes. The "watch for" notes are short teaching prompts, not a care protocol.
 - The runtime-key Settings endpoint has no authentication. It is meant for a local demo, not a hospital network.
 - "Hey Wardy" uses a general English model restricted to a few sound-alike phrases, so say it clearly and pause for the chime. A wake-word model trained on doctors' own voices would be more accurate in a noisy ward.
 - A turn ends on a 2-second pause. In a very noisy ward the pause may not register until the noise floor adapts; the 2-minute limit is the backstop.
