@@ -37,25 +37,24 @@ Then open **http://localhost:8000**. The live database dashboard is at **http://
 
 Use Chrome or Edge for live mic input; Firefox has no Web Speech recognition. You don't need a mic at all: every scenario has **▶ Simulate Turn** buttons, and you can also type a turn.
 
-## Hands-free mode: "Hey WardGuard" (installable phone app)
+## Hands-free mode: "Hey Wardy" (installable phone app)
 
 This repo adds a hands-free mode on top of the original WardGuard. The doctor never touches the phone:
 
-1. Tap **🎧 Hands-free: On** once. The phone now waits for **"Hey Ward Guard"**.
-2. Say **"Hey Ward Guard"** and wait for the rising chime. Speak the round, e.g. *"Bed C 14, pulse 104, BP 100 by 60…"*, then say **"Done"**.
-   - Pauses don't end the turn, so you can stop to read a chart.
-   - "Done" ends it (falling chime), and the word itself is not sent as clinical text.
+1. Tap **🎧 Hands-free: On** once. The phone now waits for **"Hey Wardy"**.
+2. Say **"Hey Wardy"** and wait for the rising chime. Then speak the round, e.g. *"Bed C 14, pulse 104, BP 100 by 60…"*.
+   - **Just stop talking when you're done.** A 2-second pause ends the turn (falling chime). There is no word to say.
+   - A shorter pause, e.g. to glance at the monitor, doesn't end it.
    - Starting with a bed number switches to that bed first.
 3. WardGuard talks back: the read-back, the missing values, or "say confirm".
-4. To answer, say **"Hey Ward Guard"** again, then the values or "confirm", then **"Done"**. WardGuard never listens without the wake word.
-5. Say "stop listening, done", or tap the button, to turn it off.
+4. To answer, say **"Hey Wardy"** again, wait for the chime, then the values or "confirm". WardGuard never listens without the wake word.
+5. Say "stop listening", or tap the button, to turn it off.
 
 **How it works.** The wake word is detected **on the device and offline**, using [Vosk](https://alphacephei.com/vosk/) compiled to WebAssembly (`vosk-browser`, Apache-2.0) with the small English model.
-- The recogniser is restricted to the wake phrase. Only its final result counts, and "ward guard" must come out as an adjacent pair.
-- In testing, it fired on 0 of 12 everyday ward phrases (*"with regard to the ward"*, *"call the guard"*, *"hey ward boy"*…).
-- "Done" is detected the same way, on the device, and only when it is the last word before a pause. Sound-alikes such as *"allergies none"* and *"pulse ninety one"* don't end the turn.
+- "Wardy" isn't in the model's vocabulary, so the recogniser is restricted to how the model hears it ("hey ward he", "hey ward d", "hey wordy"…) plus decoys that soak up look-alikes ("hey buddy", "hey body", "hey worthy", "hey hardy"). Only its final result counts, which is why you pause for the chime.
+- Synthetic test, 12 voices including 3 Indian-English voices, decoded at the phone's 48 kHz rate: it fired on **44 of 48** "Hey Wardy" clips and on **0 of 45** other ward phrases (*"Hey buddy"*, *"Hey Ravi"*, *"Call the ward boy"*, *"Pulse forty"*, *"Hey, what are you doing"*…).
 - No audio leaves the phone until the wake word is heard.
-- If "Done" is never said, the turn still ends after 12 s of silence or 2 minutes, as a safety net.
+- The end of a turn is a 2-second silence, measured against a noise floor that adapts to the room. 2 minutes is the hard limit. If you say "done" out of habit, it is dropped from the clinical text.
 - After the chime, the round goes through the normal voice path: Sarvam STT when a key is set, otherwise the browser's own speech recognition. Talkback is Sarvam Bulbul or the browser voice, so the Sarvam setup is unchanged.
 
 The engine and model (about 47 MB, checksum-pinned) are downloaded by `scripts/fetch_wakeword.py` during `docker compose up --build`. Outside Docker, run `python scripts/fetch_wakeword.py` once. If the download fails, the app still starts and shows *"Hands-free unavailable"*.
@@ -197,6 +196,7 @@ docs/scenario_pack.html printable scenario pack for judges
 - The parser is rule-based, by design: the same input always gives the same output. It covers common Indian ward phrasing, not every possible sentence. Anything it can't parse is asked for again, never guessed.
 - Wells history items are kept on the demo patient record and can be toggled on the patient card. In a hospital they would be pulled from the HIS record. The AKI flag is a bedside early warning (< 200 ml urine in 6 h), not a KDIGO diagnosis, which also needs creatinine and body weight.
 - The runtime-key Settings endpoint has no authentication. It is meant for a local demo, not a hospital network.
-- The wake word and "Done" use a general English model restricted to those words. It works best said as two clear words ("Hey Ward Guard"). A wake-word model trained on doctors' own voices would be more accurate in a noisy ward.
+- "Hey Wardy" uses a general English model restricted to a few sound-alike phrases, so say it clearly and pause for the chime. A wake-word model trained on doctors' own voices would be more accurate in a noisy ward.
+- A turn ends on a 2-second pause. In a very noisy ward the pause may not register until the noise floor adapts; the 2-minute limit is the backstop.
 - Hands-free needs the screen on, because browsers stop the microphone when the phone locks.
 - This is a decision-support prototype, not a certified medical device.

@@ -1,33 +1,31 @@
-// WardGuard hands-free mode: "Hey Ward Guard" … speak the round … "Done" … hear the read-back.
+// WardGuard hands-free mode: "Hey Wardy" … speak the round … pause … hear the read-back.
 //
-//   wake      the phone listens for "Hey Ward Guard" ON THE DEVICE (Vosk, offline WebAssembly).
+//   wake      the phone listens for "Hey Wardy" ON THE DEVICE (Vosk, offline WebAssembly).
 //             No audio leaves the phone in this state.
-//   capture   after the chime, the round is recorded until the doctor says "Done" (also detected on
-//             the device), so pauses to look at a chart never cut the turn short. It is then sent through
-//             the normal voice path (Sarvam STT when a key is set, otherwise browser speech).
+//   capture   after the chime, the round is recorded until the doctor stops talking (a 2-second pause).
+//             It is then sent through the normal voice path (Sarvam STT when a key is set, otherwise
+//             browser speech).
 //   speaking  WardGuard reads back; the wake listener is paused so it never hears itself.
-//   …and back to wake: to answer a question or say "confirm", the doctor says "Hey Ward Guard" again.
+//   …and back to wake: to answer a question or say "confirm", the doctor says "Hey Wardy" again.
 //
 // Uses globals from index.html: S, $, api, sendTurn, refresh, engine, lang, say, toast, selectBed, holding.
 (function () {
   const MODEL_FILE = '/static/vendor/vosk-model-small-en-us-0.15.tar.gz';
-  // Vosk grammar: the recogniser may only choose between these phrases, so everything that is not the
-  // wake phrase collapses to [unk]. "Hey" is optional so a doctor can also just say "Ward Guard".
-  // Only FINAL results count, and only when "ward guard" comes out as an adjacent pair. Partial results
-  // fired on "Hey, what are you doing"; with this rule 0 of 12 ward phrases ("with regard to the ward",
-  // "call the guard", "hey ward boy"…) triggered it in testing, while 7 of 10 synthetic wake clips did.
-  const GRAMMAR = JSON.stringify(['hey ward guard', 'ward guard', 'okay ward guard', '[unk]']);
-  const WAKE_RE = /\bward guard\b/;
-  // End-of-turn word. Same trick: "done" must be the LAST word of a final result (i.e. followed by a
-  // pause). Sound-alike decoys ("none", "dawn", "one", "gone") soak up words that would otherwise be
-  // forced to "done". In testing: 6 of 6 "…done" clips ended the turn; 0 of 16 other ward phrases did,
-  // including "allergies none", "pulse ninety one", "RR twenty one" and "I don't know".
-  const DONE_GRAMMAR = JSON.stringify(['done', 'none', 'dawn', 'one', 'gone', '[unk]']);
-  const DONE_RE = /\bdone$/;
-  const DONE_TAIL = /[\s,.;:!-]*\b(?:i am |i'm |okay |ok )?done\W*$/i; // stripped from the transcript
+  // Vosk grammar: the recogniser may only choose between these phrases, so everything else collapses to
+  // [unk] or to a decoy. "Wardy" is not in the model's vocabulary, so we listen for how the model hears it:
+  // "hey ward he", "hey ward d", "hey wordy" (and "hey ward wordy"). Decoys soak up look-alikes that would
+  // otherwise be forced onto the wake phrase: "hey buddy", "hey body", "hey worthy" (Ravi), "hey hardy"
+  // (Audi, Bharti), "hey ward" ("Hey, what are you…"). Only FINAL results count, so say "Hey Wardy", pause
+  // for the chime, then speak. Synthetic test (12 voices incl. 3 Indian-English): 44 of 48 wake clips
+  // fired; 0 of 45 other ward phrases did ("Hey buddy", "Hey Ravi", "Call the ward boy", "Pulse forty"…).
+  const GRAMMAR = JSON.stringify(['hey wordy', 'hey ward he', 'hey ward d', 'hey ward e', 'hey ward', 'hey worthy',
+    'hey hardy', 'hey buddy', 'hey body', 'hey what', 'hey wait', '[unk]']);
+  const WAKE_RE = /\bhey (?:ward (?:he|d|e|wordy|worthy|body|buddy|hardy)|wordy)\b/;
+  // A turn ends on a pause. If the doctor still says "done" out of habit, it is dropped from the text.
+  const DONE_TAIL = /[\s,.;:!-]*\b(?:i am |i'm |okay |ok )?done\W*$/i;
   const T = {             // timings in ms
     noSpeechAfterWake: 8000,
-    endSilence: 12000,     // safety net only: a turn normally ends on "Done"
+    endSilence: 2000,      // this much silence after speech ends the turn
     minSpeech: 300,
     maxTurn: 120000,
     cooldown: 1200,        // ignore the wake word right after we stop speaking
@@ -44,11 +42,11 @@
   // ------------------------------------------------------------------ UI
   const btn = $('hfBtn'), stateEl = $('hfState');
   const LABEL = {
-    off: 'Hands-free is off. Turn it on, then: "Hey Ward Guard" → chime → speak → "Done".',
+    off: 'Hands-free is off. Turn it on, then: "Hey Wardy" → chime → speak → pause.',
     loading: 'Loading the on-device wake word (about 40 MB, first time only)…',
-    wake: 'Say "Hey Ward Guard", wait for the chime, speak the round, then say "Done".',
-    reply: 'To answer, say "Hey Ward Guard", then the values or "confirm", then "Done".',
-    capture: '● Listening… say "Done" when you finish.',
+    wake: 'Say "Hey Wardy", wait for the chime, then speak the round. A 2-second pause ends it.',
+    reply: 'To answer, say "Hey Wardy", wait for the chime, then the values or "confirm".',
+    capture: '● Listening… just pause when you finish.',
     thinking: 'Working on it…',
     speaking: 'WardGuard is speaking…',
   };
@@ -66,7 +64,7 @@
   function refreshAvailability() {
     const ok = !!(S.config && S.config.handsfree_ready);
     btn.disabled = !ok;
-    btn.title = ok ? 'Hands-free: "Hey Ward Guard" and "Done" are detected on this device, offline'
+    btn.title = ok ? 'Hands-free: "Hey Wardy" is detected on this device, offline'
       : 'Wake-word files are missing: run python scripts/fetch_wakeword.py, or rebuild the Docker image';
     if (HF.on) return;
     if (ok) setState('off');
@@ -130,7 +128,7 @@
       HF.src.connect(HF.node); HF.node.connect(HF.ctx.destination); // output stays silent
       newRecognizer();
       await keepScreenOn();
-      toast('Hands-free on: say "Hey Ward Guard", speak, then "Done"');
+      toast('Hands-free on: say "Hey Wardy", wait for the chime, then speak');
       goWake(false);
     } catch (e) {
       const msg = /Permission|NotAllowed|secure/i.test(e.name + e.message)
@@ -199,8 +197,8 @@
   }
 
   // ------------------------------------------------------------------ capture one turn
-  // The turn ends when the doctor says "Done" (on-device Vosk, plus the browser transcript when the
-  // browser engine is used). Pauses don't end it; a long silence (12 s) or 2 minutes is a safety net.
+  // The turn ends when the doctor stops talking for T.endSilence (2 s), measured on the microphone level
+  // with a noise floor that adapts to the ward. 2 minutes is the hard limit.
   // Sarvam: we keep the raw samples and send a 16 kHz WAV. Browser engine: Web Speech transcribes live.
   function listenForTurn(noSpeechMs) {
     if (!HF.on) return;
@@ -211,23 +209,16 @@
     dbg(`listen: ${useSarvam ? 'sarvam' : 'browser'} noSpeech=${noSpeechMs} thr=${speechThreshold().toFixed(4)}`);
     const c = HF.capture = {
       samples: [], heard: 0, lastVoice: 0, sr: null, srPrev: '', srText: '', srInterim: '', done: false,
-      doneRec: new HF.model.KaldiRecognizer(HF.ctx.sampleRate, DONE_GRAMMAR),
-      feed(x, rms, buf) {
+      feed(x, rms) {
         if (useSarvam) this.samples.push(new Float32Array(x));
-        this.doneRec.acceptWaveform(buf);
         const now = Date.now();
         if (rms > speechThreshold()) { this.heard += (x.length / HF.ctx.sampleRate) * 1000; this.lastVoice = now; }
         const spoke = this.heard >= T.minSpeech;
         if (!spoke && now - started > noSpeechMs) return endCapture('silence');
-        if (spoke && now - this.lastVoice > T.endSilence) return endCapture('ok');
-        if (now - started > T.maxTurn) return endCapture('ok');
+        if (spoke && now - this.lastVoice > T.endSilence) return endCapture('pause');
+        if (now - started > T.maxTurn) return endCapture('pause');
       },
     };
-    c.doneRec.on('result', m => {
-      const t = (m.result.text || '').trim();
-      if (t) dbg('done recogniser: ' + t);
-      if (DONE_RE.test(t)) endCapture('done');
-    });
     const srAll = () => (c.srPrev + ' ' + c.srText + ' ' + c.srInterim).replace(/\s+/g, ' ').trim();
     const startSR = () => {
       const r = c.sr = new SR(); r.lang = 'en-IN'; r.continuous = true; r.interimResults = true;
@@ -236,14 +227,13 @@
         for (const x of e.results) (x.isFinal ? (fin += x[0].transcript + ' ') : (int += x[0].transcript));
         c.srText = fin; c.srInterim = int; c.lastVoice = Date.now();
         $('typeIn').value = srAll();
-        if (/\bdone\W*$/i.test(fin.trim())) endCapture('done'); // the browser heard "done" too
       };
       r.onerror = e => {
         dbg('speech recognition error: ' + e.error);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { c.blocked = true; toast('Browser speech recognition is blocked. Allow the mic, or add a Sarvam key.'); }
       };
-      // Chrome stops recognising after a silence. Until the doctor says "Done", start it again and keep
-      // what was already heard; if it is blocked or nothing was said, go back to sleep.
+      // Chrome may stop recognising on its own. Until the pause detector ends the turn, start it again and
+      // keep what was already heard; if it is blocked or nothing was said, go back to sleep.
       r.onend = () => {
         if (c.done) return;
         if (c.blocked || !srAll()) return endCapture(srAll() ? 'ok' : 'silence');
@@ -257,11 +247,10 @@
   async function endCapture(why) {
     const c = HF.capture; if (!c || c.done) return; c.done = true; HF.capture = null;
     dbg(`capture end: ${why} heard=${Math.round(c.heard)}ms samples=${c.samples.length}`);
-    try { c.doneRec.remove(); } catch (e) {}
     if (c.sr) { try { c.sr.stop(); } catch (e) {} await new Promise(r => setTimeout(r, 400)); }
     if (!why || !HF.on) return;
     if (why === 'silence') { await chime('sleep'); goWake(); return; }
-    if (why === 'done') chime('done'); // "got it" before the transcription round-trip
+    chime('done'); // "got it" before the transcription round-trip
     setState('thinking');
     let text = '', who = 'Doctor (hands-free)', detected = null;
     try {
@@ -274,7 +263,7 @@
         else say('bad', 'Voice engine', 'Sarvam STT: ' + (r.message || r.status));
       }
     } catch (e) { say('bad', 'Voice engine', 'Could not transcribe: ' + e.message); }
-    await handleText(text.replace(DONE_TAIL, ''), who, detected); // "…, done." is a command, not clinical text
+    await handleText(text.replace(DONE_TAIL, ''), who, detected); // a habitual "…, done." is not clinical text
   }
 
   // ------------------------------------------------------------------ act on what was said
@@ -302,7 +291,7 @@
     const r = await sendTurn(text, who, detected);
     await (S.speech || Promise.resolve());
     refresh();
-    // WardGuard waits for "Hey Ward Guard" again; the hint says how to answer if it asked something
+    // WardGuard waits for "Hey Wardy" again; the hint says how to answer if it asked something
     goWake(true, !!(r && ['need_more', 'awaiting_confirm', 'rejected'].includes(r.status)));
   }
   async function speakAndWait(t) {

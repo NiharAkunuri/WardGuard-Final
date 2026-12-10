@@ -5,6 +5,7 @@ Run:  docker compose run --rm wardguard pytest -q
 import json
 import os
 import tempfile
+from pathlib import Path
 
 os.environ.setdefault("DATABASE_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
 
@@ -50,3 +51,10 @@ def test_config_reports_handsfree_ready_flag(tmp_path, monkeypatch):
 def test_fetch_script_pins_checksums():
     src = open(os.path.join(os.path.dirname(__file__), "..", "scripts", "fetch_wakeword.py")).read()
     assert src.count("sha") >= 3 and "return 0" in src  # verified downloads; never fails the build
+
+
+def test_handsfree_uses_hey_wardy_and_ends_on_a_pause():
+    js = (Path(__file__).resolve().parent.parent / "app" / "static" / "handsfree.js").read_text()
+    assert "Hey Wardy" in js and "Hey Ward Guard" not in js
+    assert "DONE_GRAMMAR" not in js and "doneRec" not in js  # no end-of-turn word
+    assert "endSilence: 2000" in js

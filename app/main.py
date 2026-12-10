@@ -30,6 +30,17 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="WardGuard", version="1.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+
+@app.middleware("http")
+async def revalidate_app_files(request, call_next):
+    """The page and its scripts are revalidated on every load (a cheap 304 when unchanged), so a phone
+    never keeps running an old handsfree.js after an update. The large wake-word files stay cacheable."""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path == "/dashboard" or (path.startswith("/static/") and not path.startswith("/static/vendor/")):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
 # In-progress rounds (turns 1-2) live in memory until the doctor says "confirm".
 _drafts: Dict[str, Dict] = {}
 _drafts_lock = threading.Lock()
