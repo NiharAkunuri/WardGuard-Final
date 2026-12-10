@@ -425,6 +425,26 @@ function browserSpeak(text,l){
     const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===l)||speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')==='en-IN');if(v)u.voice=v;
     speechSynthesis.speak(u)}catch(e){done(false)}});
 }
+// Plays Sarvam's WAV and resolves true when it finished (or was cut off), false if the browser refused.
+// Hands-free: there is no tap before a reply, and phone browsers block <audio> that a tap didn't start.
+// So it plays through the hands-free AudioContext, which was unlocked by the tap that turned hands-free
+// on (the chimes use it too). audioEl.pause() stops either kind, so talking over WardGuard still works.
+async function playSarvam(b64){
+  if(audioEl)audioEl.pause();
+  const hf=window.WGHandsFree,ctx=hf&&hf.on&&hf.ctx;
+  if(ctx){
+    try{
+      const bin=atob(b64),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      const buf=await ctx.decodeAudioData(bytes.buffer);
+      if(ctx.state==='suspended')await ctx.resume();
+      const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
+      return await new Promise(done=>{let fin=false;const end=()=>{if(!fin){fin=true;done(true)}};
+        src.onended=end;audioEl={pause(){try{src.stop()}catch(e){}end()}};src.start()});
+    }catch(e){/* fall through to the <audio> element */}
+  }
+  const a=audioEl=new Audio('data:audio/wav;base64,'+b64);
+  return new Promise(done=>{a.onended=a.onpause=()=>done(true);a.play().catch(()=>done(false))});
+}
 async function speak(text,{force=false,language=null,translate=true}={}){
   // resolves when playback has finished, so the teaching pearl can follow the confirmation
   if(!force&&!$('talkback').checked)return;
@@ -433,8 +453,10 @@ async function speak(text,{force=false,language=null,translate=true}={}){
     try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN'})});
       if(r.status==='ok'){
         $('ttsHint').textContent=`Talkback voice: Sarvam ${r.model}${r.speaker?' · '+r.speaker:''} · ${r.language} ✓`;$('ttsHint').style.color='';
-        if(audioEl)audioEl.pause();const a=audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);
-        await new Promise(done=>{a.onended=a.onpause=done;a.play().catch(()=>{$('ttsHint').textContent='Sarvam audio blocked by the browser: click anywhere on the page once, then retry.';done()})});return}
+        if(await playSarvam(r.audio_base64))return;
+        // the browser refused to play it: say it with the built-in voice rather than stay silent
+        $('ttsHint').textContent='⚠ The browser blocked Sarvam audio, so the built-in voice was used. Tap the page once to allow it.';$('ttsHint').style.color='var(--red)';
+        await browserSpeak(text,language?ttsLang(language):'en-IN');return}
       $('ttsHint').textContent='⚠ Sarvam TTS failed, using browser voice. Sarvam said: '+(r.message||r.status);$('ttsHint').style.color='var(--red)';
     }catch(e){$('ttsHint').textContent='⚠ Sarvam TTS unreachable, using browser voice.';$('ttsHint').style.color='var(--red)'}
   }
