@@ -22,6 +22,7 @@ RANGES = {
     "urine_output_6h_ml": ("urine output", 0, 5000),
     "drain_output_ml": ("drain output", 0, 5000),
     "ng_output_ml": ("NG output", 0, 5000),
+    "calf_diff_cm": ("calf circumference difference", 0, 15),
 }
 
 ABDOMEN_FLAGS = {"guarding", "rigidity", "distension", "free_fluid", "rebound_tenderness"}
@@ -52,6 +53,17 @@ class ClinicalFields(BaseModel):
     drain_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     ng_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     dvt_signs: Optional[bool] = None
+    # Wells DVT criteria (see clinical_engine.WELLS_CRITERIA)
+    calf_diff_cm: Optional[float] = Field(None, ge=0, le=15)  # cm bigger than the other calf
+    wells_deep_vein_tenderness: Optional[bool] = None
+    wells_entire_leg_swollen: Optional[bool] = None
+    wells_pitting_oedema: Optional[bool] = None
+    wells_collateral_veins: Optional[bool] = None
+    wells_active_cancer: Optional[bool] = None
+    wells_paralysis_or_cast: Optional[bool] = None
+    wells_bedridden: Optional[bool] = None
+    wells_previous_dvt: Optional[bool] = None
+    wells_alternative_dx: Optional[bool] = None
 
     @field_validator("abdomen_flags")
     @classmethod
@@ -83,6 +95,10 @@ class ConfirmRequest(BaseModel):
 
 class BedRequest(BaseModel):
     bed_id: str = Field(..., pattern=r"^[A-Z]-\d{1,3}$")
+
+
+class VteHistoryRequest(BaseModel):
+    items: List[Literal["wells_active_cancer", "wells_previous_dvt", "wells_paralysis_or_cast", "wells_bedridden"]] = []
 
 
 class KeyRequest(BaseModel):

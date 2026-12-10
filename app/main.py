@@ -15,7 +15,8 @@ from pydantic import ValidationError
 from . import clinical_engine as engine
 from . import database as db
 from . import voice_service as voice
-from .schemas import RANGES, BedRequest, ClinicalFields, ConfirmRequest, KeyRequest, TTSRequest, TurnRequest
+from .schemas import (RANGES, BedRequest, ClinicalFields, ConfirmRequest, KeyRequest, TTSRequest, TurnRequest,
+                      VteHistoryRequest)
 
 STATIC = Path(__file__).parent / "static"
 
@@ -41,6 +42,17 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    # served from the root so the service worker can control the whole app (installable PWA)
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/dashboard", include_in_schema=False)
 def dashboard():
     return FileResponse(STATIC / "dashboard.html")
@@ -57,6 +69,9 @@ def config_status():
         "stt_model": voice.stt_model(),
         "tts_model": voice.tts_model(),
         "translate_model": voice.translate_model(),
+        # on-device wake word ("Hey WardGuard"): needs the files from scripts/fetch_wakeword.py
+        "handsfree_ready": (STATIC / "vendor" / "vosk.js").exists()
+        and (STATIC / "vendor" / "vosk-model-small-en-us-0.15.tar.gz").exists(),
     }
 
 
@@ -87,6 +102,16 @@ def bed_detail(bed_id: str):
     entry = db.latest_entry(bed_id)
     return {"bed": bed, "latest_entry": entry, "draft": _public_draft(bed_id),
             "escalations": db.list_escalations(bed_id)[:5]}
+
+
+@app.put("/api/beds/{bed_id}/vte-history")
+def set_vte_history(bed_id: str, req: VteHistoryRequest):
+    """Wells history on the patient record (active cancer, previous DVT, paralysis or plaster, bedridden).
+    A round in progress is re-scored on confirm, so it picks this up."""
+    if not db.get_bed(bed_id):
+        raise HTTPException(404, "Unknown bed")
+    db.set_vte_history(bed_id, req.items)
+    return db.get_bed(bed_id)
 
 
 @app.get("/api/escalations")

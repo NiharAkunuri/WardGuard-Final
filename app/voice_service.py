@@ -333,6 +333,20 @@ _TERMS += [
     (r"Wells DVT high", "Wells D V T high", "వెల్స్ డి వి టి హై", "वेल्स डी वी टी हाई"),
     (r"AKI flag on", "A K I flag on", "ఎ కె ఐ ఫ్లాగ్ ఆన్", "ए के आई फ्लैग ऑन"),
     (r"\bescalation\b", "escalation", "ఎస్కలేషన్", "एस्केलेशन"),
+    # Wells DVT findings (fmt_findings) and the measurement prompt
+    (r"[Cc]alf circumference not measured", "calf circumference not measured", "కాఫ్ సర్కంఫరెన్స్ నాట్ మెజర్డ్", "काफ सरकमफरेंस नॉट मेज़र्ड"),
+    (r"calf circumference difference", "calf circumference difference", "కాఫ్ సర్కంఫరెన్స్ డిఫరెన్స్", "काफ सरकमफरेंस डिफरेंस"),
+    (r"\bcm bigger\b", "centimetres bigger", "సెంటీమీటర్లు ఎక్కువ", "सेंटीमीटर ज़्यादा"),
+    (r"\bcalf\b", "calf", "కాఫ్", "काफ"),
+    (r"deep-vein tenderness", "deep vein tenderness", "డీప్ వెయిన్ టెండర్‌నెస్", "डीप वेन टेंडरनेस"),
+    (r"whole leg swollen", "whole leg swollen", "హోల్ లెగ్ స్వోలెన్", "होल लेग स्वोलन"),
+    (r"pitting oedema", "pitting edema", "పిట్టింగ్ ఎడీమా", "पिटिंग एडीमा"),
+    (r"collateral veins", "collateral veins", "కొలాటరల్ వెయిన్స్", "कोलैटरल वेन्स"),
+    (r"active cancer", "active cancer", "యాక్టివ్ క్యాన్సర్", "एक्टिव कैंसर"),
+    (r"paralysis or plaster", "paralysis or plaster", "పెరాలిసిస్ ఆర్ ప్లాస్టర్", "पैरालिसिस या प्लास्टर"),
+    (r"\bbedridden\b", "bedridden", "బెడ్‌రిడెన్", "बेडरिडन"),
+    (r"previous DVT", "previous D V T", "ప్రీవియస్ డి వి టి", "प्रीवियस डी वी टी"),
+    (r"alternative diagnosis likely", "alternative diagnosis likely", "ఆల్టర్నేటివ్ డయాగ్నోసిస్ లైక్లీ", "ऑल्टरनेटिव डायग्नोसिस लाइकली"),
 ]
 # Longest phrase first, so "cold clammy skin" or "systolic BP" is kept whole before "BP" alone is.
 _TERMS.sort(key=lambda row: -len(row[1]))

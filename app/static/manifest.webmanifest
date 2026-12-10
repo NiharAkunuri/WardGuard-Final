@@ -1,0 +1,16 @@
+{
+  "name": "WardGuard — bedside co-pilot",
+  "short_name": "WardGuard",
+  "description": "Voice-first ward rounds: say \"Hey WardGuard\", speak the vitals, hear the read-back.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1a2e",
+  "theme_color": "#0b1a2e",
+  "icons": [
+    {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/static/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

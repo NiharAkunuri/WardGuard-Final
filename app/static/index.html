@@ -2,8 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WardGuard</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b1a2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WardGuard">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e53935'/><path d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/></svg>">
 <style>
 :root{
@@ -58,6 +65,9 @@ button{font:inherit}
 .pt b{font-size:18px}
 .allergy{background:var(--red-soft);color:var(--red);font-weight:700;font-size:12.5px;padding:3px 9px;border-radius:6px}
 .allergy.none{background:var(--chip);color:var(--muted)}
+.vte{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-4px 0 12px}
+.vte button{border:1px solid var(--line);background:var(--chip);color:var(--muted);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+.vte button.on{background:var(--amber-soft);color:var(--amber);border-color:var(--amber);font-weight:700}
 .modes{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .modes button{flex:1;min-width:90px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:7px;font-size:13px;cursor:pointer}
 .modes button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -125,6 +135,16 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:9}
 .modal .card{max-width:460px;width:100%}
 .modal input{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:8px 0}
+.hfrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 12px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--chip)}
+.hfbtn{border:1px solid var(--accent);background:var(--panel);color:var(--accent);border-radius:999px;padding:7px 14px;font-weight:700;font-size:13.5px;cursor:pointer}
+.hfbtn.on{background:#0e9f6e;border-color:#0e9f6e;color:#fff}
+.hfbtn:disabled{opacity:.45;cursor:not-allowed}
+.hfrow .hint{flex:1;min-width:180px}
+.hf-capture,.hf-followup{color:var(--red)!important;font-weight:700}
+.hf-wake{color:#0e9f6e!important;font-weight:600}
+.mic.hfwake{background:#0e9f6e;box-shadow:0 0 0 0 rgba(14,159,110,.5);animation:hw 2.4s infinite}
+@keyframes hw{0%,100%{box-shadow:0 0 0 0 rgba(14,159,110,.45)}50%{box-shadow:0 0 0 10px rgba(14,159,110,0)}}
+@media (max-width:600px){.mic{width:110px;height:110px;font-size:40px}.hfrow{flex-direction:column;align-items:stretch}.hfbtn{padding:13px;font-size:15px}.top .tb,#resetBtn{display:none}}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:10}
 </style>
 </head>
@@ -152,7 +172,9 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
   <div class="ws">
     <div class="card">
       <div class="pt"><div><b id="pName">—</b><div class="hint" id="pMeta"></div></div><span class="allergy" id="pAllergy"></span></div>
+      <div class="vte" id="vte" aria-label="DVT history on record"></div>
       <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button></div>
+      <div class="hfrow"><button class="hfbtn" id="hfBtn" disabled>🎧 Hands-free: Off</button><span class="hint" id="hfState">Checking hands-free…</span></div>
       <div class="engine" id="engine" role="radiogroup" aria-label="Voice input engine">
         <span class="hint">Voice input:</span>
         <button data-e="browser" role="radio">🌐 Browser mic</button>
@@ -227,7 +249,7 @@ async function loadConfig(){
   const s=$('status');
   if(S.config.sarvam_configured){s.className='status ok';s.textContent=`Sarvam ${S.config.stt_model} + ${S.config.tts_model} Active`}
   else{s.className='status';s.textContent='Sarvam Voice API: Key not set (Zero-Key Browser Voice Mode Active)'}
-  updateMicHint();
+  updateMicHint();if(window.hfRefreshAvailability)hfRefreshAvailability();
   $('keyState').textContent=S.config.sarvam_configured?`Key active (source: ${S.config.sarvam_key_source}).`:'No key set.';
 }
 function lang(){return $('lang').value}
@@ -291,11 +313,20 @@ async function loadDetail(){
   if(S.detail.draft&&!S.resp[S.sel]){S.mode[S.sel]=S.detail.draft.scenario}
   renderWorkspace();
 }
+const VTE={wells_active_cancer:'Active cancer',wells_previous_dvt:'Previous DVT',wells_paralysis_or_cast:'Paralysis / leg plaster',wells_bedridden:'Bedridden ≥ 3 days'};
+async function toggleVte(k){
+  const b=S.detail.bed,cur=new Set(b.vte_history||[]);cur.has(k)?cur.delete(k):cur.add(k);
+  S.detail.bed=await api('/api/beds/'+b.bed_id+'/vte-history',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[...cur]})});
+  renderWorkspace();
+}
+document.addEventListener('click',ev=>{const t=ev.target.closest('#vte button[data-k]');if(t)toggleVte(t.dataset.k)});
 function renderWorkspace(){
   const b=S.detail.bed;
   $('pName').textContent=`${b.bed_id} · ${b.patient_name}, ${b.age}${b.sex}`;
   $('pMeta').textContent=`${b.ward_type==='CASUALTY'?'Casualty':'Post-Op'} · ${b.admitting_diagnosis} · admitted ${b.admission_date}`;
   const al=$('pAllergy');al.textContent=b.allergies==='None'?'No known allergies':'⚠ Allergy: '+b.allergies;al.className='allergy'+(b.allergies==='None'?' none':'');
+  const vh=b.vte_history||[];
+  $('vte').innerHTML='<span class="hint" title="Counts in every Wells score unless a round says otherwise">DVT history on record (Wells):</span>'+Object.entries(VTE).map(([k,l])=>`<button data-k="${k}" class="${vh.includes(k)?'on':''}" aria-pressed="${vh.includes(k)}">${vh.includes(k)?'✓ ':''}${l}</button>`).join('');
   document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===mode()));
   renderSim();renderScores();renderIsbar();
   const r=S.resp[S.sel];$('confirmRow').classList.toggle('hidden',!(r&&r.status==='awaiting_confirm'));
@@ -312,13 +343,15 @@ function renderScores(){
   const r=S.resp[S.sel],e=S.detail.latest_entry,b=S.detail.bed;
   let a=r&&r.assessment, src='draft';
   if(!a&&r&&r.fields){a=null}
-  let news,q,gcs,wells,aki,risk,reasons=[],pearl,bd={};
-  if(a){({news2:news,qsofa:q,gcs,wells_dvt_risk:wells,aki_flag:aki,risk,reasons,teaching_pearl:pearl,news2_breakdown:bd}=a)}
+  let news,q,gcs,wells,aki,risk,reasons=[],pearl,bd={},wsc=null,wbd={},wnote='';
+  if(a){({news2:news,qsofa:q,gcs,wells_dvt_risk:wells,aki_flag:aki,risk,reasons,teaching_pearl:pearl,news2_breakdown:bd,wells_score:wsc,wells_breakdown:wbd,wells_note:wnote}=a)}
   else if(e){src='saved';news=e.news2_score;q=e.qsofa_score;gcs=e.gcs_score;wells=e.wells_dvt_risk;aki=!!e.aki_flag;risk=b.risk_level;pearl=e.teaching_pearl}
   const nC=news==null?'':news>=7?'RED':news>=5?'AMBER':'GREEN';
   const cell=(l,v,c='')=>`<div class="sc ${c}"><div class="l">${l}</div><div class="v">${v??'—'}</div></div>`;
-  $('scores').innerHTML=cell('NEWS2',news,nC)+cell('qSOFA',q,q>=2?'RED':'')+cell('GCS',gcs)+cell('Wells',wells?wells.slice(0,3):null,wells==='HIGH'?'RED':'')+cell('AKI',aki==null?null:aki?'Yes':'No',aki?'RED':'');
-  $('breakdown').innerHTML=Object.entries(bd||{}).map(([k,v])=>`<span class="p${v}">${BDL[k]} +${v}</span>`).join('');
+  $('scores').innerHTML=cell('NEWS2',news,nC)+cell('qSOFA',q,q>=2?'RED':'')+cell('GCS',gcs)+cell('Wells',wsc!=null?wsc:wells?wells.slice(0,3):null,wells==='HIGH'?'RED':wells==='MODERATE'?'AMBER':'')+cell('AKI',aki==null?null:aki?'Yes':'No',aki?'RED':'');
+  $('breakdown').innerHTML=Object.entries(bd||{}).map(([k,v])=>`<span class="p${v}">${BDL[k]} +${v}</span>`).join('')
+    +Object.entries(wbd||{}).map(([k,v])=>`<span class="p${v>0?1:0}">Wells: ${esc(k)} ${v>0?'+':''}${v}</span>`).join('')
+    +(wnote?`<span class="p0">${esc(wnote)}</span>`:'');
   const rb=$('risk');
   if(!a&&!e){rb.className='riskbar NONE';rb.innerHTML=r&&r.missing?`<span>Collecting: still need ${r.missing.length} field(s)</span>`:'Awaiting round'}
   else{rb.className='riskbar '+risk;rb.innerHTML=`<span>${risk}${reasons.length?' · '+esc(reasons.join(' · ')):''}</span><span>${src==='draft'?(r.status==='confirmed'?'✓ logged to HIS':'pending confirm'):'last saved round'}</span>`}
@@ -351,7 +384,7 @@ async function sendTurn(text,who='Doctor',detectedLang=null){
   catch(e){say('bad','Error',e.message);return}
   const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
   say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
-  speakReply(r);
+  S.speech=speakReply(r); // hands-free mode waits on this before listening again
   S.resp[S.sel]=r.status==='cancelled'?null:r;
   return r;
 }
@@ -519,6 +552,11 @@ if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{};
   await selectBed(S.sel);await loadAudit();S.version=(await api('/api/db/version')).version;
   setInterval(poll,1500);
 })();
+</script>
+<script src="/static/handsfree.js"></script>
+<script>
+// installable app: the service worker caches the app shell and the wake-word model for offline start
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script>
 </body>
 </html>

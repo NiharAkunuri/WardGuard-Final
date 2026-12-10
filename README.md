@@ -37,6 +37,34 @@ Then open **http://localhost:8000**. The live database dashboard is at **http://
 
 Use Chrome or Edge for live mic input; Firefox has no Web Speech recognition. You don't need a mic at all: every scenario has **▶ Simulate Turn** buttons, and you can also type a turn.
 
+## Hands-free mode: "Hey WardGuard" (installable phone app)
+
+This repo adds a hands-free mode on top of the original WardGuard. The doctor never touches the phone:
+
+1. Tap **🎧 Hands-free: On** once. The phone now waits for **"Hey Ward Guard"**.
+2. Say **"Hey Ward Guard"** and wait for the rising chime. Speak the round, e.g. *"Bed C 14, pulse 104, BP 100 by 60…"*, then say **"Done"**.
+   - Pauses don't end the turn, so you can stop to read a chart.
+   - "Done" ends it (falling chime), and the word itself is not sent as clinical text.
+   - Starting with a bed number switches to that bed first.
+3. WardGuard talks back: the read-back, the missing values, or "say confirm".
+4. To answer, say **"Hey Ward Guard"** again, then the values or "confirm", then **"Done"**. WardGuard never listens without the wake word.
+5. Say "stop listening, done", or tap the button, to turn it off.
+
+**How it works.** The wake word is detected **on the device and offline**, using [Vosk](https://alphacephei.com/vosk/) compiled to WebAssembly (`vosk-browser`, Apache-2.0) with the small English model.
+- The recogniser is restricted to the wake phrase. Only its final result counts, and "ward guard" must come out as an adjacent pair.
+- In testing, it fired on 0 of 12 everyday ward phrases (*"with regard to the ward"*, *"call the guard"*, *"hey ward boy"*…).
+- "Done" is detected the same way, on the device, and only when it is the last word before a pause. Sound-alikes such as *"allergies none"* and *"pulse ninety one"* don't end the turn.
+- No audio leaves the phone until the wake word is heard.
+- If "Done" is never said, the turn still ends after 12 s of silence or 2 minutes, as a safety net.
+- After the chime, the round goes through the normal voice path: Sarvam STT when a key is set, otherwise the browser's own speech recognition. Talkback is Sarvam Bulbul or the browser voice, so the Sarvam setup is unchanged.
+
+The engine and model (about 47 MB, checksum-pinned) are downloaded by `scripts/fetch_wakeword.py` during `docker compose up --build`. Outside Docker, run `python scripts/fetch_wakeword.py` once. If the download fails, the app still starts and shows *"Hands-free unavailable"*.
+
+**Install it on a phone.** WardGuard is a PWA, with a manifest, icons and a service worker that caches the app shell and the wake-word model.
+- Phone browsers only allow the microphone on **HTTPS** (or `localhost`), so expose the server over HTTPS, for example with `cloudflared tunnel --url http://localhost:8000`.
+- Open that URL in Chrome on Android and choose **Add to Home screen**, or **Share → Add to Home Screen** in Safari on iOS.
+- The screen is kept awake while hands-free is on. A web app cannot listen with the screen locked; that needs a native wrapper, which is the next step.
+
 ## Optional: Sarvam AI voice (better Indian-language STT and TTS)
 
 1. Create a key at **dashboard.sarvam.ai → API Keys**.
@@ -77,9 +105,9 @@ You can read these aloud with the mic, type them, or play them with **▶ Simula
 3. *"Confirm"* → C-14 jumps to the top of the board with a pulsing RED badge. An ISBAR card appears with pending labs (lactate, cultures, amylase, erect CXR), plus a teaching tip that warns against piperacillin-tazobactam because of the penicillin allergy.
 
 ### Scenario 2: Post-Op, Bed P-22 (Kavita Devi, 62F, Day 2 post-laparotomy). Ends RED.
-1. *"Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml"*
+1. *"Bed P-22, left calf 4 cm bigger than the right, tender along the deep veins, pitting oedema, urine output 90 ml in 6 hours, drain output 250 ml"*
 2. *"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert"*
-   → NEWS2 is only **3**, but **Wells DVT HIGH + AKI oliguria + high drain** makes 3 post-op red flags, so the bed is **RED**.
+   → NEWS2 is only **3**, but there are 3 post-op red flags, so the bed is **RED**: **Wells DVT 4 (HIGH)** (surgery + deep-vein tenderness + calf ≥ 3 cm bigger + pitting oedema), **AKI risk** (90 ml urine in 6 h, under 200) and **high drain output** (250 ml, possible bleeding).
 3. *"Confirm"*
 
 ### Scenario 3: General medical, Bed C-08 (Suresh Gowda, 67M, pneumonia). Ends AMBER.
@@ -126,6 +154,26 @@ Mic ─▶ STT (browser or Sarvam saaras:v4 translate) ─▶ text
 - qSOFA ≥ 2 always raises a sepsis alert, and the bed is at least AMBER
 - Otherwise GREEN
 
+**Post-op rules:**
+- **AKI flag:** urine output under **200 ml in the last 6 hours** (about 0.5 ml/kg/h at 70 kg). Drain output is not part of it; a drain of 200 ml or more is its own flag (possible bleeding).
+- **Wells DVT score** (Wells 2003): ≤ 0 LOW, 1–2 MODERATE, ≥ 3 HIGH. Major surgery within 12 weeks adds 1 on every post-op bed. Each other item is captured by voice:
+
+  | Wells item | Points | Say, for example |
+  |---|---|---|
+  | Calf ≥ 3 cm bigger than the other side (10 cm below the tibial tuberosity) | +1 | "left calf 4 cm bigger" |
+  | Tenderness along the deep veins | +1 | "tender along the deep veins", "calf tenderness" |
+  | Entire leg swollen | +1 | "whole left leg swollen" |
+  | Pitting oedema in the symptomatic leg | +1 | "pitting oedema" |
+  | Collateral superficial (non-varicose) veins | +1 | "collateral veins" |
+  | Active cancer | +1 | "known cancer on chemo" |
+  | Paralysis, paresis or recent leg plaster | +1 | "leg in plaster" |
+  | Bedridden ≥ 3 days (casualty beds) | +1 | "bedridden" |
+  | Previous DVT | +1 | "history of DVT" |
+  | Alternative diagnosis at least as likely | −2 | "cellulitis more likely" |
+
+  If calf swelling is mentioned but not measured, it scores nothing, and WardGuard asks for both calves to be measured.
+- **DVT history on the patient record:** active cancer, previous DVT, paralysis or leg plaster, and bedridden ≥ 3 days are recorded once on the patient card (tap to toggle; `PUT /api/beds/{bed_id}/vte-history`). They count in every Wells score, shown as "(record)", unless a round says otherwise ("no previous DVT"). Demo bed P-15 has a previous DVT on record.
+
 **Data sanctity has two layers.** Pydantic v2 (`app/schemas.py`) enforces the same physiological ranges as the SQLite `CHECK` constraints (`app/database.py`), including `systolic_bp > diastolic_bp`. `PRAGMA foreign_keys = ON` is set on every connection. The tests write corrupt rows straight to SQLite to prove the database layer rejects them on its own.
 
 ## Repository layout
@@ -137,6 +185,9 @@ app/schemas.py          Pydantic v2 models + physiological ranges
 app/database.py         SQLite schema (CHECK/FK), seed, reset, atomic confirm transaction
 app/voice_service.py    Sarvam STT / TTS / Translate with key_not_set handling and model fallbacks
 app/static/index.html   ward UI: bed board, voice panel, scores, ISBAR, audit log
+app/static/handsfree.js hands-free mode: on-device "Hey WardGuard" wake word, auto end-of-speech, follow-up listening
+app/static/sw.js, manifest.webmanifest, icons/   installable phone app (PWA)
+scripts/fetch_wakeword.py  downloads the wake-word engine + model (checksum-pinned) at build time
 app/static/dashboard.html  live view of all 4 tables with row/cell change highlighting
 tests/                  pytest: scoring maths, DB sanctity, zero-key boot, all 4 scenarios
 docs/scenario_pack.html printable scenario pack for judges
@@ -144,6 +195,8 @@ docs/scenario_pack.html printable scenario pack for judges
 
 ## Limitations (honest notes for judges)
 - The parser is rule-based, by design: the same input always gives the same output. It covers common Indian ward phrasing, not every possible sentence. Anything it can't parse is asked for again, never guessed.
-- The Wells score is simplified: recent surgery counts +1 and calf swelling with tenderness counts +2. The AKI flag is a 6-hour oliguria proxy (< 200 ml ≈ < 0.5 ml/kg/h at 70 kg).
+- Wells history items are kept on the demo patient record and can be toggled on the patient card. In a hospital they would be pulled from the HIS record. The AKI flag is a bedside early warning (< 200 ml urine in 6 h), not a KDIGO diagnosis, which also needs creatinine and body weight.
 - The runtime-key Settings endpoint has no authentication. It is meant for a local demo, not a hospital network.
+- The wake word and "Done" use a general English model restricted to those words. It works best said as two clear words ("Hey Ward Guard"). A wake-word model trained on doctors' own voices would be more accurate in a noisy ward.
+- Hands-free needs the screen on, because browsers stop the microphone when the phone locks.
 - This is a decision-support prototype, not a certified medical device.

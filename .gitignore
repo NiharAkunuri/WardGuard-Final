@@ -11,3 +11,6 @@ __pycache__/
 # Local-only material (pitch deck, guides, mockups) and editor settings
 exhibits/
 .claude/
+
+# Wake-word engine, downloaded by scripts/fetch_wakeword.py
+app/static/vendor/

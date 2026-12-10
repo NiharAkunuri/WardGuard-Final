@@ -80,12 +80,42 @@ def test_qsofa():
 
 
 def test_wells_and_aki():
-    assert e.compute_wells({"dvt_signs": True}, recent_surgery=True) == "HIGH"
-    assert e.compute_wells({"dvt_signs": False}, recent_surgery=True) == "MODERATE"
+    # Surgery alone is 1 point (MODERATE); a single sign no longer makes it HIGH.
+    assert e.compute_wells({}, recent_surgery=True) == "MODERATE"
+    assert e.compute_wells({"dvt_signs": True}, recent_surgery=True) == "MODERATE"
     assert e.compute_wells({}, recent_surgery=False) is None
+    # Surgery + deep-vein tenderness + calf >= 3 cm = 3 -> HIGH
+    f = {"wells_deep_vein_tenderness": True, "calf_diff_cm": 3.0}
+    assert e.compute_wells(f, recent_surgery=True) == "HIGH"
+    assert e.compute_wells(dict(f, calf_diff_cm=2.5), recent_surgery=True) == "MODERATE"
+    # An alternative diagnosis subtracts 2
+    assert e.compute_wells(dict(f, wells_alternative_dx=True), recent_surgery=True) == "MODERATE"
+    assert e.compute_wells({"wells_alternative_dx": True}, recent_surgery=True) == "LOW"
+    # Casualty: history items count, and bedridden replaces surgery
+    assert e.compute_wells({"wells_active_cancer": True, "wells_previous_dvt": True, "wells_bedridden": True,
+                            "wells_pitting_oedema": True}, recent_surgery=False) == "HIGH"
+    assert sum(e.wells_breakdown({"wells_bedridden": True}, recent_surgery=True).values()) == 1  # not double counted
+    # AKI: under 200 ml in 6 h. Drain output plays no part.
     assert e.compute_aki({"urine_output_6h_ml": 199}) is True
     assert e.compute_aki({"urine_output_6h_ml": 200}) is False
+    assert e.compute_aki({"urine_output_6h_ml": 250, "drain_output_ml": 900}) is False
     assert e.compute_aki({}) is False
+
+
+def test_wells_parser():
+    f = e.parse_transcript("left calf 4 cm bigger than the right, tender along the deep veins, pitting oedema").fields
+    assert f["calf_diff_cm"] == 4.0 and f["wells_deep_vein_tenderness"] and f["wells_pitting_oedema"] and f["dvt_signs"]
+    f = e.parse_transcript("whole left leg swollen, history of DVT, known cancer on chemo, collateral veins seen").fields
+    assert all(f[k] for k in ("wells_entire_leg_swollen", "wells_previous_dvt", "wells_active_cancer", "wells_collateral_veins"))
+    f = e.parse_transcript("no pitting, no calf tenderness, cellulitis more likely").fields
+    assert f["wells_pitting_oedema"] is False and f["wells_deep_vein_tenderness"] is False and f["wells_alternative_dx"]
+    f = e.parse_transcript("calf circumference difference of 3.5 centimetres, pulse 88").fields
+    assert f["calf_diff_cm"] == 3.5 and f["pulse_rate"] == 88
+
+
+def test_unmeasured_calf_swelling_prompts_measurement():
+    a = e.assess(dict(NORMAL, urine_output_6h_ml=400, dvt_signs=True), "POST_OP", POSTOP_BED)
+    assert a.wells_dvt_risk == "MODERATE" and a.wells_score == 1 and "tibial tuberosity" in a.wells_note
 
 
 def test_risk_tree():
@@ -97,11 +127,13 @@ def test_risk_tree():
     a = e.assess(f, "CASUALTY", CASUALTY_BED)
     assert a.news2 == 5 and a.risk == "RED"
     # Post-op: two red flags -> RED even with a low NEWS2
-    p = dict(NORMAL, dvt_signs=True, urine_output_6h_ml=90)
+    p = dict(NORMAL, dvt_signs=True, wells_deep_vein_tenderness=True, calf_diff_cm=4.0, urine_output_6h_ml=90)
     a = e.assess(p, "POST_OP", POSTOP_BED)
-    assert a.news2 == 0 and a.wells_dvt_risk == "HIGH" and a.aki_flag and a.risk == "RED"
+    assert a.news2 == 0 and a.wells_dvt_risk == "HIGH" and a.wells_score == 3 and a.aki_flag and a.risk == "RED"
     # Post-op: one flag -> AMBER
+    assert e.assess(dict(NORMAL, urine_output_6h_ml=90), "POST_OP", POSTOP_BED).risk == "AMBER"
     assert e.assess(dict(NORMAL, urine_output_6h_ml=150), "POST_OP", POSTOP_BED).risk == "AMBER"
+    assert e.assess(dict(NORMAL, urine_output_6h_ml=250), "POST_OP", POSTOP_BED).risk == "GREEN"
 
 
 def test_hinglish_parser():
@@ -205,11 +237,14 @@ def _every_talkback():
     out = [e.missing_question("C-14", list(e.SPOKEN_NAMES)), e.missing_question("C-14", ["on_supplemental_o2"])]
     base = dict(respiration_rate=22, spo2_percent=94, systolic_bp=92, diastolic_bp=60, pulse_rate=118, temperature_c=38.9,
                 gcs_score=13, urine_output_6h_ml=90, drain_output_ml=250, ng_output_ml=450, dvt_signs=True,
+                calf_diff_cm=4.0, **{k: True for k, _, _ in e.WELLS_CRITERIA if k.startswith("wells_")},
                 abdomen_flags=sorted(e_flag for e_flag in __import__("app.schemas", fromlist=["x"]).ABDOMEN_FLAGS))
     for skin, acv, o2, hyd, unit in itertools.product(["COLD_CLAMMY", "PALE", "FEBRILE", "WARM_DRY"], "ACVPU", (True, False),
                                                       ["EUVOLEMIC", "DEHYDRATED", "OVERHYDRATED"], "FC"):
         f = dict(base, skin_status=skin, consciousness_acvpu=acv, on_supplemental_o2=o2, hydration_status=hyd, temperature_unit=unit)
         out.append(e.readback("C-14", f, e.assess(f, "POST_OP", bed), "POST_OP"))
+        g = {k: v for k, v in f.items() if k != "calf_diff_cm" and not k.startswith("wells_")}
+        out.append(e.readback("C-14", g, e.assess(g, "POST_OP", bed), "POST_OP"))
     for risk in ("RED", "AMBER", "GREEN"):
         out.append(e.confirm_message("C-14", type("A", (), {"risk": risk})(), "CASUALTY"))
     out += [f"I heard {label} 999, which is not physiologically possible. Please repeat the {label}." for label, _, _ in RANGES.values()]
@@ -411,7 +446,9 @@ def test_scenario_1_casualty_c14_red(client):
 def test_scenario_2_postop_p22_red(client):
     t1, t2, t3 = _run(client, "P-22")
     a = t2["assessment"]
-    assert a["news2"] == 3 and a["wells_dvt_risk"] == "HIGH" and a["aki_flag"] and a["risk"] == "RED"
+    assert a["news2"] == 3 and a["wells_dvt_risk"] == "HIGH" and a["wells_score"] == 4 and a["aki_flag"] and a["risk"] == "RED"
+    assert any("AKI" in r and "urine 90 ml" in r for r in a["reasons"])
+    assert any("drain" in r.lower() for r in a["reasons"]) and not any("AKI" in r and "drain" in r for r in a["reasons"])
     assert t3["status"] == "confirmed"
 
 
@@ -519,3 +556,44 @@ def test_confirm_after_server_restart_asks_for_the_round_again(client):
     client.post("/api/demo/reset")
     r = _turn(client, "C-14", "confirm")
     assert r["status"] == "need_more" and "say the round again" in r["talkback"]
+
+
+def test_vte_history_on_record_counts_in_wells():
+    bed = dict(POSTOP_BED, vte_history=["wells_previous_dvt", "wells_active_cancer"])
+    a = e.assess(dict(NORMAL, urine_output_6h_ml=400), "POST_OP", bed)
+    # surgery 1 + previous DVT (record) 1 + active cancer (record) 1 = 3 -> HIGH
+    assert a.wells_score == 3 and a.wells_dvt_risk == "HIGH"
+    assert "Previous DVT (record)" in a.wells_breakdown and "Active cancer (record)" in a.wells_breakdown
+    # The round can overrule the record
+    a = e.assess(dict(NORMAL, urine_output_6h_ml=400, wells_previous_dvt=False), "POST_OP", bed)
+    assert a.wells_score == 2 and "Previous DVT (record)" not in a.wells_breakdown
+    # Said aloud and on record: counted once, without the record tag
+    a = e.assess(dict(NORMAL, urine_output_6h_ml=400, wells_active_cancer=True), "POST_OP", bed)
+    assert a.wells_score == 3 and "Active cancer" in a.wells_breakdown
+    # Casualty bed with a record item gets a Wells score even without leg findings
+    assert e.assess(NORMAL, "CASUALTY", dict(CASUALTY_BED, vte_history=["wells_previous_dvt"])).wells_score == 1
+    assert "Previous DVT" in e.build_isbar(bed, NORMAL, a)["B"]
+
+
+def test_vte_history_api(client):
+    assert client.get("/api/beds/P-15").json()["bed"]["vte_history"] == ["wells_previous_dvt"]
+    r = client.put("/api/beds/P-22/vte-history", json={"items": ["wells_active_cancer"]})
+    assert r.status_code == 200 and r.json()["vte_history"] == ["wells_active_cancer"]
+    assert client.put("/api/beds/P-22/vte-history", json={"items": ["smoker"]}).status_code == 422
+    assert client.put("/api/beds/X-99/vte-history", json={"items": []}).status_code == 404
+    client.put("/api/beds/P-22/vte-history", json={"items": []})
+
+
+def test_old_database_gets_vte_column(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA.replace("    vte_history TEXT NOT NULL DEFAULT '[]',  -- Wells history items on record, JSON list (see clinical_engine.VTE_RECORD_ITEMS)\n", ""))
+    for bed_id in ("P-15", "P-22"):  # an existing database with patients already admitted
+        conn.execute("INSERT INTO beds (bed_id, ward_type, patient_name, age, sex, admission_date, admitting_diagnosis) "
+                     "VALUES (?, 'POST_OP', 'Test', 60, 'F', date('now'), 'Post-op')", (bed_id,))
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    db.init_db()
+    assert db.get_bed("P-15")["vte_history"] == ["wells_previous_dvt"]
+    assert db.get_bed("P-22")["vte_history"] == []

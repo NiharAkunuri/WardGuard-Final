@@ -145,6 +145,22 @@ _ABDOMEN = [
 
 _DVT = r"\b(?:calf\s*(?:swelling|swollen|tender(?:ness)?|pain)|swollen\s*calf|leg\s*swelling|swollen\s*leg|pindli\s*(?:mein\s*)?(?:sujan|dard))\b"
 
+# Wells DVT criteria (Wells et al. 2003). Each is a boolean field so a later turn can add or negate it.
+# Calf circumference is a number (cm bigger than the other calf, measured 10 cm below the tibial tuberosity).
+_CALF_CM = r"\bcalf\b[^.;\d]{0,40}?(\d{1,2}(?:\.\d)?)\s*(?:cm|cms|centimet(?:er|re)s?)\b"
+_WELLS_PATTERNS = [
+    ("wells_deep_vein_tenderness", r"\b(?:tender(?:ness)?\s*(?:along|over|on)\s*(?:the\s*)?(?:deep\s*veins?|(?:deep\s*)?venous\s*(?:system|line)|veins?|calf|thigh)|calf\s*(?:is\s*)?(?:tender(?:ness)?|pain(?:ful)?)|tender\s*calf|(?:swelling|swollen)\s*(?:and|with)\s*tender(?:ness)?|pindli\s*(?:mein\s*)?dard)\b"),
+    ("wells_entire_leg_swollen", r"\b(?:(?:whole|entire|full)\s*(?:left\s*|right\s*)?leg\s*(?:is\s*)?(?:swollen|swelling|o?edematous)|swelling\s*of\s*the\s*(?:whole|entire)\s*(?:left\s*|right\s*)?leg|(?:whole|entire)\s*(?:left\s*|right\s*)?leg\s*swelling)\b"),
+    ("wells_pitting_oedema", r"\bpitting\b"),
+    ("wells_collateral_veins", r"\b(?:collateral\s*(?:superficial\s*)?veins?|(?:dilated|prominent|distended)\s*superficial\s*veins?)\b"),
+    ("wells_active_cancer", r"\b(?:cancer|malignancy|carcinoma|metastatic|on\s*chemo\w*)\b"),
+    ("wells_paralysis_or_cast", r"\b(?:paralys\w*|paresis|paretic|hemipleg\w*|parapleg\w*|plaster|in\s*(?:a\s*)?cast)\b"),
+    ("wells_bedridden", r"\b(?:bed\s*ridden|bed\s*bound|immobile\s*(?:for|since))\b"),
+    ("wells_previous_dvt", r"\b(?:(?:previous|prior|past|old|history\s*of|h/o|known)\s*(?:a\s*)?(?:dvt|deep\s*vein\s*thrombosis|clot)|(?:dvt|deep\s*vein\s*thrombosis)\s*(?:before|in\s*the\s*past))\b"),
+    ("wells_alternative_dx", r"\b(?:(?:alternative|other)\s*diagnosis\s*(?:is\s*)?(?:as\s*|more\s*)?likely|(?:likely|probably|more\s*likely)\s*(?:cellulitis|baker'?s?\s*cyst|ha?ematoma|muscle\s*(?:strain|injury))|(?:cellulitis|baker'?s?\s*cyst)\s*(?:is\s*)?(?:more\s*)?likely)\b"),
+]
+_LEG_SIGNS = ("wells_deep_vein_tenderness", "wells_entire_leg_swollen", "wells_pitting_oedema", "wells_collateral_veins")
+
 _O2_ON = r"\b(?:on\s*(?:oxygen|o2)|(?:on\s*)?\d+\s*(?:l|litres?|liters?)\s*(?:of\s*)?(?:oxygen|o2|per\s*min\w*|/min|via|nasal|mask)|on\s*\d+\s*(?:l|litres?|liters?)\b|nasal\s*(?:prongs?|cannula)|face\s*mask|venturi|nrbm|non[\s-]*rebreather|hfnc|high\s*flow)"
 _O2_OFF = r"\b(?:room\s*air|on\s*ra|ra|on\s*air|no\s*oxygen|off\s*oxygen)\b"
 
@@ -232,6 +248,12 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
         res.mentioned_bed = f"{m.group(1).upper()}-{int(m.group(2)):02d}"
         work = _blank(work, m.span())
 
+    m = re.search(_CALF_CM, work)
+    if m:
+        res.fields["calf_diff_cm"] = float(m.group(1))
+        res.evidence["calf_diff_cm"] = m.group(0).strip()
+        work = _blank(work, m.span())
+
     # Blood pressure first so "92 by 60" is not read as two other vitals.
     m = re.search(r"\b(?:bp|blood\s*pressure|b\.p\.)" + _FILL + r"(\d{2,3})\s*(?:/|by|over|upon|on)\s*(\d{2,3})\b", work)
     if not m:
@@ -301,6 +323,12 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
     m = re.search(_DVT, t)
     if m:
         res.fields["dvt_signs"] = not _negated(t, m.start())
+    for name, pat in _WELLS_PATTERNS:
+        m = re.search(pat, t)
+        if m:
+            res.fields[name] = not _negated(t, m.start())
+    if any(res.fields.get(k) for k in _LEG_SIGNS) or (res.fields.get("calf_diff_cm") or 0) >= 3:
+        res.fields["dvt_signs"] = True
     return res
 
 
@@ -355,19 +383,73 @@ def compute_qsofa(f: Dict) -> Optional[int]:
     return int(f["respiration_rate"] >= 22) + int(f["systolic_bp"] <= 100) + int(altered)
 
 
-def compute_wells(f: Dict, recent_surgery: bool) -> Optional[str]:
-    """Simplified Wells DVT. Recent surgery +1; calf swelling with tenderness +2.
-    0 = LOW, 1-2 = MODERATE, >=3 = HIGH. Not assessed for casualty beds without leg signs."""
-    signs = bool(f.get("dvt_signs"))
-    if not recent_surgery and not signs:
+WELLS_CRITERIA = [  # (field, points, label) — Wells DVT score, Wells et al. NEJM 2003
+    ("wells_active_cancer", 1, "Active cancer"),
+    ("wells_paralysis_or_cast", 1, "Paralysis or leg plaster"),
+    ("wells_bedridden", 1, "Surgery < 12 wk / bedridden ≥ 3 d"),
+    ("wells_deep_vein_tenderness", 1, "Deep-vein tenderness"),
+    ("wells_entire_leg_swollen", 1, "Entire leg swollen"),
+    ("calf_diff_cm", 1, "Calf ≥ 3 cm bigger"),
+    ("wells_pitting_oedema", 1, "Pitting oedema"),
+    ("wells_collateral_veins", 1, "Collateral superficial veins"),
+    ("wells_previous_dvt", 1, "Previous DVT"),
+    ("wells_alternative_dx", -2, "Alternative diagnosis as likely"),
+]
+CALF_DIFF_CM = 3.0
+# Wells history items that live on the patient record, so nobody has to repeat them every round.
+VTE_RECORD_ITEMS = {
+    "wells_active_cancer": "Active cancer",
+    "wells_previous_dvt": "Previous DVT",
+    "wells_paralysis_or_cast": "Paralysis or leg plaster",
+    "wells_bedridden": "Bedridden ≥ 3 days",
+}
+
+
+def record_vte(bed: Dict) -> List[str]:
+    items = bed.get("vte_history") or []
+    if isinstance(items, str):
+        import json
+        items = json.loads(items)
+    return [k for k in items if k in VTE_RECORD_ITEMS]
+
+
+def wells_breakdown(f: Dict, recent_surgery: bool, record: List[str] = ()) -> Optional[Dict[str, int]]:
+    """Wells DVT items that score, label -> points. Major surgery within 12 weeks is automatic on the
+    post-op ward. History items on the patient record count unless this round says otherwise
+    ("no previous DVT"). None when there is nothing to score (a casualty bed with no leg findings or history)."""
+    pts: Dict[str, int] = {}
+    for key, p, label in WELLS_CRITERIA:
+        from_record = key in record and f.get(key) is None
+        if key == "wells_bedridden":
+            on = recent_surgery or bool(f.get(key)) or from_record
+        elif key == "calf_diff_cm":
+            on = (f.get(key) or 0) >= CALF_DIFF_CM
+        else:
+            on = bool(f.get(key)) or from_record
+        if on:
+            only_record = from_record and not (key == "wells_bedridden" and (recent_surgery or f.get(key)))
+            pts[label + (" (record)" if only_record else "")] = p
+    if not pts and not recent_surgery and not f.get("dvt_signs"):
         return None
-    pts = int(recent_surgery) + (2 if signs else 0)
+    return pts
+
+
+def compute_wells(f: Dict, recent_surgery: bool, record: List[str] = ()) -> Optional[str]:
+    """Wells DVT three-level risk: ≤ 0 LOW, 1–2 MODERATE, ≥ 3 HIGH."""
+    b = wells_breakdown(f, recent_surgery, record)
+    if b is None:
+        return None
+    pts = sum(b.values())
     return "HIGH" if pts >= 3 else "MODERATE" if pts >= 1 else "LOW"
 
 
+AKI_URINE_6H_ML = 200
+
+
 def compute_aki(f: Dict) -> bool:
-    """Oliguria proxy: < 200 ml in 6 h is about < 0.5 ml/kg/h for a 70 kg adult (KDIGO stage 1)."""
-    return f.get("urine_output_6h_ml") is not None and f["urine_output_6h_ml"] < 200
+    """AKI development flag: under 200 ml of urine in the last 6 hours (about 0.5 ml/kg/h at 70 kg).
+    Drain output is NOT part of this."""
+    return f.get("urine_output_6h_ml") is not None and f["urine_output_6h_ml"] < AKI_URINE_6H_ML
 
 
 # ---------------------------------------------------------------------------
@@ -402,6 +484,9 @@ class Assessment:
     reasons: List[str]
     teaching_pearl: str
     pending_labs: List[str]
+    wells_score: Optional[int] = None
+    wells_breakdown: Dict[str, int] = field(default_factory=dict)
+    wells_note: str = ""
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -417,18 +502,20 @@ def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
     news2, breakdown = (n if n else (None, {}))
     any3 = any(v == 3 for v in breakdown.values())
     q = compute_qsofa(f)
-    wells = compute_wells(f, recent_surgery)
+    record = record_vte(bed)
+    wb = wells_breakdown(f, recent_surgery, record)
+    wells = compute_wells(f, recent_surgery, record)
     aki = compute_aki(f)
     abd = bool(set(f.get("abdomen_flags") or []) & {"guarding", "rigidity", "rebound_tenderness"})
     clammy = f.get("skin_status") == "COLD_CLAMMY"
 
     postop: List[str] = []
     if wells == "HIGH":
-        postop.append("Wells DVT HIGH")
+        postop.append(f"Wells DVT HIGH ({sum(wb.values())})")
     if aki:
-        postop.append(f"AKI / oliguria ({f['urine_output_6h_ml']} ml in 6 h)")
+        postop.append(f"AKI risk: urine {f['urine_output_6h_ml']} ml in 6 h (< {AKI_URINE_6H_ML})")
     if (f.get("drain_output_ml") or 0) >= 200:
-        postop.append(f"High drain output {f['drain_output_ml']} ml")
+        postop.append(f"High drain output {f['drain_output_ml']} ml (bleeding?)")
     if (f.get("ng_output_ml") or 0) >= 400:
         postop.append(f"High NG output {f['ng_output_ml']} ml")
     if f.get("hydration_status") in ("DEHYDRATED", "OVERHYDRATED"):
@@ -465,6 +552,10 @@ def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
 
     a = Assessment(news2, breakdown, any3, q, sepsis, f.get("gcs_score"), wells, aki, abd,
                    postop, risk, reasons, "", [])
+    if wb is not None:
+        a.wells_score, a.wells_breakdown = sum(wb.values()), wb
+        if f.get("dvt_signs") and f.get("calf_diff_cm") is None:
+            a.wells_note = "Calf swelling not measured: compare both calves 10 cm below the tibial tuberosity (≥ 3 cm difference adds 1)."
     a.teaching_pearl = teaching_pearl(a, f, scenario, bed)
     a.pending_labs = pending_labs(a, f)
     return a
@@ -519,8 +610,21 @@ def fmt_findings(f: Dict) -> str:
         parts.append(skin[f["skin_status"]])
     if f.get("abdomen_flags"):
         parts.append(_join([x.replace("_", " ") for x in f["abdomen_flags"]]))
-    if f.get("dvt_signs"):
-        parts.append("calf swelling")
+    leg = []
+    if f.get("calf_diff_cm") is not None:
+        leg.append(f"calf {f['calf_diff_cm']:g} cm bigger")
+    for key, word in (("wells_deep_vein_tenderness", "deep-vein tenderness"), ("wells_entire_leg_swollen", "whole leg swollen"),
+                      ("wells_pitting_oedema", "pitting oedema"), ("wells_collateral_veins", "collateral veins")):
+        if f.get(key):
+            leg.append(word)
+    if not leg and f.get("dvt_signs"):
+        leg.append("calf swelling")
+    parts.extend(leg)
+    for key, word in (("wells_active_cancer", "active cancer"), ("wells_paralysis_or_cast", "paralysis or plaster"),
+                      ("wells_bedridden", "bedridden"), ("wells_previous_dvt", "previous DVT"),
+                      ("wells_alternative_dx", "alternative diagnosis likely")):
+        if f.get(key):
+            parts.append(word)
     if f.get("urine_output_6h_ml") is not None:
         parts.append(f"urine {f['urine_output_6h_ml']} ml in 6 hours")
     if f.get("drain_output_ml") is not None:
@@ -541,6 +645,8 @@ def readback(bed_id: str, f: Dict, a: Assessment, scenario: str) -> str:
         scores += ", Wells DVT high"
     if a.aki_flag:
         scores += ", AKI flag on"
+    if a.wells_note and scenario == "POST_OP":
+        scores += ". Calf circumference not measured"
     action = "escalate and log to HIS" if a.risk in ("AMBER", "RED") else "log to HIS"
     return f"Confirming Bed {bed_id}: {body}. {scores}. Risk {a.risk}. Say confirm to {action}."
 
@@ -568,7 +674,8 @@ def build_isbar(bed: Dict, f: Dict, a: Assessment) -> Dict[str, str]:
     return {
         "I": f"Intern, {ward}: Bed {bed['bed_id']}, {bed['patient_name']}, {bed['age']}{bed['sex']}",
         "S": "; ".join(a.reasons),
-        "B": f"Admitted with {bed['admitting_diagnosis'].lower()}. Allergy: {bed['allergies']}",
+        "B": f"Admitted with {bed['admitting_diagnosis'].lower()}. Allergy: {bed['allergies']}"
+             + ("".join(f". {VTE_RECORD_ITEMS[k]}" for k in record_vte(bed))),
         "A": f"{fmt_vitals(f)}. {fmt_findings(f)}. NEWS2 {a.news2}, qSOFA {a.qsofa}".replace(". .", "."),
         "R": rec.strip() or "Routine review.",
     }
@@ -602,9 +709,9 @@ def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
     elif a.aki_flag and drain_high:
         p = "Post-op oliguria with high drain output: rule out bleeding or hypovolaemia before blaming the kidneys. Repeat Hb."
     elif a.wells_dvt_risk == "HIGH":
-        p = "Calf swelling after surgery is a DVT until proven otherwise. Get a Doppler and check prophylaxis was actually given."
+        p = "Wells ≥ 3 after surgery means DVT is likely: get a venous Doppler, and check that prophylaxis was actually given."
     elif a.aki_flag:
-        p = "Urine < 0.5 ml/kg/h for 6 h is KDIGO AKI stage 1. Flush or replace the catheter first, then assess volume status."
+        p = "Under 200 ml of urine in 6 hours (about 0.5 ml/kg/h): AKI is developing. Flush or replace the catheter first, then assess volume status and send creatinine."
     elif (f.get("ng_output_ml") or 0) >= 400:
         p = "High NG output suggests ileus or obstruction. Replace losses ml for ml and watch potassium."
     elif f.get("skin_status") == "COLD_CLAMMY":
@@ -638,7 +745,7 @@ DEMO_SCRIPTS = {
         "Resp rate 22, sats 96 on room air, patient is alert",
         "Confirm"]},
     "P-22": {"scenario": "POST_OP", "turns": [
-        "Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml",
+        "Bed P-22, left calf 4 cm bigger than the right, tender along the deep veins, pitting oedema, urine output 90 ml in 6 hours, drain output 250 ml",
         "BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert",
         "Confirm"]},
     "C-08": {"scenario": "CASUALTY", "turns": [

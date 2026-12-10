@@ -7,3 +7,6 @@ __pycache__/
 .venv/
 exhibits/
 .claude/
+
+# Wake-word engine, downloaded by scripts/fetch_wakeword.py
+app/static/vendor/

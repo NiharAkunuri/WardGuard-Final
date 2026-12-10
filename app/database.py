@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS beds (
     admission_date TEXT NOT NULL,
     admitting_diagnosis TEXT NOT NULL,
     allergies TEXT NOT NULL DEFAULT 'None',
+    vte_history TEXT NOT NULL DEFAULT '[]',  -- Wells history items on record, JSON list (see clinical_engine.VTE_RECORD_ITEMS)
     risk_level TEXT NOT NULL DEFAULT 'GREEN' CHECK(risk_level IN ('GREEN', 'AMBER', 'RED')),
     latest_news2 INTEGER CHECK(latest_news2 IS NULL OR latest_news2 BETWEEN 0 AND 20),
     status TEXT NOT NULL DEFAULT 'ADMITTED' CHECK(status IN ('ADMITTED'))
@@ -104,6 +105,8 @@ SEED_BEDS = [
     ("P-19", "POST_OP", "Mohammed Irfan", 49, "M", "Day 1 post-appendectomy", "None", "GREEN", 0, "ADMITTED"),
     ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "ADMITTED"),
 ]
+# Wells DVT history on the patient record (recorded once at admission, used on every round).
+SEED_VTE_HISTORY = {"P-15": ["wells_previous_dvt"]}
 SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4}
 
 # Baseline admission observations for the pre-scored beds. Their NEWS2 is
@@ -174,6 +177,11 @@ def init_db() -> None:
     with get_conn() as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.executescript(SCHEMA)
+        if "vte_history" not in {r[1] for r in conn.execute("PRAGMA table_info(beds)")}:
+            # Databases created before VTE history existed: add the column and fill in the demo records.
+            conn.execute("ALTER TABLE beds ADD COLUMN vte_history TEXT NOT NULL DEFAULT '[]'")
+            for bed_id, items in SEED_VTE_HISTORY.items():
+                conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(items), bed_id))
         if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
             _seed(conn)
         conn.commit()
@@ -189,6 +197,7 @@ def _seed(conn: sqlite3.Connection) -> None:
                VALUES (?, ?, ?, ?, ?, date('now', ?), ?, ?, ?, ?, ?)""",
             (*row[:5], f"-{SEED_ADMIT_DAYS_AGO[bed_id]} days", *row[5:]),
         )
+        conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(SEED_VTE_HISTORY.get(bed_id, [])), bed_id))
     for bed_id, obs in SEED_BASELINES.items():
         bed = dict(conn.execute("SELECT * FROM beds WHERE bed_id=?", (bed_id,)).fetchone())
         scenario = "CASUALTY" if bed["ward_type"] == "CASUALTY" else "POST_OP"
@@ -280,7 +289,17 @@ def acknowledge(escalation_id: int) -> bool:
 
 def _rows(sql: str, args=()) -> List[Dict]:
     with get_conn() as conn:
-        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+        rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
+    for r in rows:
+        if isinstance(r.get("vte_history"), str):
+            r["vte_history"] = json.loads(r["vte_history"])
+    return rows
+
+
+def set_vte_history(bed_id: str, items: List[str]) -> None:
+    with transaction() as conn:
+        conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(sorted(set(items))), bed_id))
+    bump_version()
 
 
 def list_beds() -> List[Dict]:
