@@ -881,7 +881,7 @@ def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
     post_op = bed.get("ward_type") == "POST_OP"
     admitted = _days_since(bed.get("admission_date"))
     sections: List[Tuple[str, str]] = []
-    spoken = [f"Bed {bed['bed_id']}, {bed['patient_name']}, {bed['age']}-year-old {who}."]
+    spoken = [f"Bed {bed['bed_id']}, {bed['patient_name']}, {bed['age']} year old {who}."]
 
     if post_op and h.get("procedure"):
         pod = _days_since(h.get("surgery_date"))

@@ -660,3 +660,12 @@ def test_old_database_gets_history_and_the_new_bed(tmp_path, monkeypatch):
     db.init_db()
     assert db.get_bed("P-22")["history"]["procedure_key"] == "laparotomy_resection"
     assert db.get_bed("P-08")["history"]["procedure_key"] == "pancreatectomy"
+
+
+def test_risk_colours_and_ages_are_spoken_as_words():
+    from app import voice_service as v
+    t = v.speakable("Risk RED. AMBER escalation. GREEN. Bed C-08, Suresh Gowda, 67-year-old man.")
+    assert "RED" not in t and "AMBER" not in t and "GREEN" not in t
+    assert "Risk red" in t and "amber escalation" in t and "67 year old man" in t
+    masked, table = v.protect_terms("Risk RED. Say confirm to escalate and log to HIS.", "te-IN")
+    assert "రెడ్" in table.values()

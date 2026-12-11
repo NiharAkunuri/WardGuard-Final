@@ -275,6 +275,7 @@ import re  # noqa: E402
 
 _SPEAKABLE = [
     (r"\b([CP])-(\d{1,3})\b", r"\1 \2"),
+    (r"\b(\d{1,3})-year-old\b", r"\1 year old"),
     (r"≥\s*", "at least "),
     (r"\s*⚠\s*", " Caution: "),
     (r"ml/kg/h\b", "ml per kg per hour"),
@@ -322,9 +323,9 @@ _TERMS = [
     (r"\bescalate\b", "escalate", "ఎస్కలేట్", "एस्केलेट"),
     (r"\balert\b", "alert", "అలర్ట్", "अलर्ट"),
     (r"\bconfused\b", "confused", "కన్ఫ్యూజ్డ్", "कन्फ्यूज़्ड"),
-    (r"\bRED\b", "RED", "రెడ్", "रेड"),
-    (r"\bAMBER\b", "AMBER", "యాంబర్", "एम्बर"),
-    (r"\bGREEN\b", "GREEN", "గ్రీన్", "ग्रीन"),
+    (r"\bRED\b", "red", "రెడ్", "रेड"),
+    (r"\bAMBER\b", "amber", "యాంబర్", "एम्बर"),
+    (r"\bGREEN\b", "green", "గ్రీన్", "ग्रीन"),
     (r"\bml\b", "ml", "ఎం ఎల్", "एम एल"),
     (r"\bFahrenheit\b", "Fahrenheit", "ఫారెన్‌హీట్", "फ़ारेनहाइट"),
     (r"\bCelsius\b", "Celsius", "సెల్సియస్", "सेल्सियस"),
@@ -421,7 +422,7 @@ def protect_terms(text: str, lang: str) -> Tuple[str, Dict[str, str]]:
     text = re.sub(r"\burine (\d{1,4}) ml in 6 hours\b",
                   lambda m: keep(_URINE_6H.get(lang, "urine {} ml in 6 hours").format(m.group(1))), text)
     text = re.sub(r"\b(\d{1,4}) ml\b", lambda m: keep(f"{m.group(1)} {native['ml']}"), text)
-    text = re.sub(r"\b(RED|AMBER) escalation\b", lambda m: keep(f"{native[m.group(1)]} {native['escalation']}"), text)
+    text = re.sub(r"\b(RED|AMBER) escalation\b", lambda m: keep(f"{native[m.group(1).lower()]} {native['escalation']}"), text)
     for row in _TERMS:
         pat, spoken = row[0], row[col]
         text = re.sub(pat, lambda _m, s=spoken: keep(s), text, flags=_flags(pat))
