@@ -58,3 +58,23 @@ def test_handsfree_uses_hey_wardy_and_ends_on_a_pause():
     assert "Hey Wardy" in js and "Hey Ward Guard" not in js
     assert "DONE_GRAMMAR" not in js and "doneRec" not in js  # no end-of-turn word
     assert "endSilence: 2000" in js
+
+
+def test_sarvam_call_is_retried_once_when_the_connection_drops(monkeypatch):
+    import asyncio
+    import httpx
+    from app import voice_service as v
+    calls = []
+
+    async def flaky_post(self, url, **kw):
+        calls.append(url)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, json={"transcript": "pulse 110", "language_code": "en-IN"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", flaky_post)
+    monkeypatch.setattr(v, "api_key", lambda: "test-key-not-real")
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(v.asyncio, "sleep", lambda s: real_sleep(0))
+    r = asyncio.run(v.speech_to_text(b"not a wav", "turn.wav", "audio/wav", "en-IN"))
+    assert r["status"] == "ok" and r["transcript"] == "pulse 110" and len(calls) == 2

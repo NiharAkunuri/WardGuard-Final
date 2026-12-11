@@ -73,6 +73,32 @@ CREATE TABLE IF NOT EXISTS escalations (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Teaching-notes library. General clinical knowledge only, never patient data, so it is kept across
+-- "Reset Demo" and shared between beds: one note per topic and post-op stage, reused every time.
+CREATE TABLE IF NOT EXISTS teaching_notes (
+    note_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ward_type TEXT NOT NULL CHECK(ward_type IN ('CASUALTY', 'POST_OP', 'ANY')),
+    topic TEXT NOT NULL,                       -- standard name, e.g. pancreatectomy
+    display_name TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT 'any',         -- post-op day band: day 0-1, day 2-3, day 4-7, day 8+, or any
+    note TEXT NOT NULL,                        -- read aloud: no citations, no drug doses
+    sources TEXT NOT NULL DEFAULT '[]',        -- JSON list, shown on screen only
+    status TEXT NOT NULL CHECK(status IN ('draft', 'reviewed', 'rejected')),
+    origin TEXT NOT NULL CHECK(origin IN ('builtin', 'claude')),
+    model TEXT,
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMP,
+    uses INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(topic, stage, origin)
+);
+
+CREATE TABLE IF NOT EXISTS topic_aliases (
+    alias TEXT PRIMARY KEY,                    -- what a doctor said, normalised ("whipple's")
+    topic TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK(origin IN ('builtin', 'claude'))
+);
+
 CREATE TABLE IF NOT EXISTS his_audit_log (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT,
     bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
@@ -89,6 +115,7 @@ TABLES = {
     "clinical_entries": "entry_id",
     "escalations": "escalation_id",
     "his_audit_log": "log_id",
+    "teaching_notes": "note_id",
 }
 
 ENTRY_COLUMNS = [
@@ -238,6 +265,7 @@ def init_db() -> None:
                         _seed_bed(conn, row)
         if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
             _seed(conn)
+        _seed_teaching(conn)
         conn.commit()
     bump_version()
 
@@ -268,6 +296,20 @@ def _seed_bed(conn: sqlite3.Connection, row: tuple) -> None:
         a = engine.assess(obs, scenario, bed)
         assert a.news2 == bed["latest_news2"] and a.risk == bed["risk_level"], (bed_id, a.news2, a.risk)
         insert_entry(conn, bed_id, scenario, "Seeded admission baseline observations", obs, a, voice=False)
+
+
+def _seed_teaching(conn: sqlite3.Connection) -> None:
+    """Built-in notes enter the library as clinician-reviewed; the text is refreshed from the code each start."""
+    for topic, n in engine.BRIEFING_NOTES.items():
+        ward = "POST_OP" if topic in ("pancreatectomy", "laparotomy_resection", "appendicectomy", "hip_replacement") else "CASUALTY"
+        conn.execute(
+            """INSERT INTO teaching_notes (ward_type, topic, display_name, stage, note, sources, status, origin, reviewed_by)
+               VALUES (?, ?, ?, 'any', ?, ?, 'reviewed', 'builtin', 'WardGuard clinical team')
+               ON CONFLICT(topic, stage, origin) DO UPDATE SET note=excluded.note, sources=excluded.sources""",
+            (ward, topic, topic.replace("_", " ").capitalize(), n["note"], json.dumps(n["sources"])))
+    for alias, topic in engine.TOPIC_ALIASES.items():
+        conn.execute("INSERT OR IGNORE INTO topic_aliases (alias, topic, origin) VALUES (?, ?, 'builtin')",
+                     (engine.normalise_topic(alias), topic))
 
 
 def _seed(conn: sqlite3.Connection) -> None:
@@ -422,3 +464,76 @@ def snapshot(limit: int = 200) -> Dict:
             count = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
             out[t] = {"pk": pk, "columns": cols, "count": count, "rows": rows}
     return out
+
+
+# ---------------------------------------------------------------- teaching-notes library
+
+_STAGE_ORDER = "CASE stage WHEN ? THEN 0 WHEN 'any' THEN 1 ELSE 2 END"
+
+
+def resolve_topic(asked: str) -> Optional[str]:
+    """'Whipple's' -> 'pancreatectomy' through the alias table; a standard name maps to itself."""
+    a = engine.normalise_topic(asked)
+    if not a:
+        return None
+    r = _rows("SELECT topic FROM topic_aliases WHERE alias=?", (a,))
+    if r:
+        return r[0]["topic"]
+    t = a.replace(" ", "_")
+    return t if _rows("SELECT 1 FROM teaching_notes WHERE topic=? LIMIT 1", (t,)) else None
+
+
+def add_alias(alias: str, topic: str) -> None:
+    with transaction() as conn:
+        conn.execute("INSERT OR IGNORE INTO topic_aliases (alias, topic, origin) VALUES (?, ?, 'claude')",
+                     (engine.normalise_topic(alias), topic))
+
+
+def find_note(topic: str, stage: str) -> Optional[Dict]:
+    """Best note for a topic and stage: reviewed before draft, the exact stage before 'any'. Rejected never."""
+    rows = _rows(f"""SELECT * FROM teaching_notes WHERE topic=? AND stage IN (?, 'any') AND status != 'rejected'
+                     ORDER BY CASE status WHEN 'reviewed' THEN 0 ELSE 1 END, {_STAGE_ORDER}, note_id DESC LIMIT 1""",
+                 (topic, stage, stage))
+    if not rows:
+        return None
+    with transaction() as conn:
+        conn.execute("UPDATE teaching_notes SET uses = uses + 1 WHERE note_id=?", (rows[0]["note_id"],))
+    n = rows[0]
+    n["sources"] = json.loads(n["sources"])
+    n["uses"] += 1
+    return n
+
+
+def save_draft_note(ward: str, topic: str, display_name: str, stage: str, note: str, sources: List[str], model: str) -> Dict:
+    with transaction() as conn:
+        conn.execute(
+            """INSERT INTO teaching_notes (ward_type, topic, display_name, stage, note, sources, status, origin, model, uses)
+               VALUES (?, ?, ?, ?, ?, ?, 'draft', 'claude', ?, 1)
+               ON CONFLICT(topic, stage, origin) DO UPDATE SET note=excluded.note, sources=excluded.sources,
+                   display_name=excluded.display_name, model=excluded.model, status='draft', uses=uses + 1""",
+            (ward if ward in ("CASUALTY", "POST_OP") else "ANY", topic, display_name, stage, note, json.dumps(sources), model))
+        row = dict(conn.execute("SELECT * FROM teaching_notes WHERE topic=? AND stage=? AND origin='claude'",
+                                (topic, stage)).fetchone())
+    bump_version()
+    row["sources"] = json.loads(row["sources"])
+    return row
+
+
+def list_notes() -> List[Dict]:
+    rows = _rows("""SELECT * FROM teaching_notes ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END,
+                    uses DESC, topic, stage""")
+    for r in rows:
+        r["sources"] = json.loads(r["sources"])
+    return rows
+
+
+def review_note(note_id: int, status: str, reviewer: str) -> Optional[Dict]:
+    with transaction() as conn:
+        cur = conn.execute("""UPDATE teaching_notes SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP
+                              WHERE note_id=? AND origin='claude'""", (status, reviewer, note_id))
+        if not cur.rowcount:
+            return None
+    bump_version()
+    r = _rows("SELECT * FROM teaching_notes WHERE note_id=?", (note_id,))[0]
+    r["sources"] = json.loads(r["sources"])
+    return r

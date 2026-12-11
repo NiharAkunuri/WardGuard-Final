@@ -763,34 +763,71 @@ DEMO_SCRIPTS = {
 # Read out before the readings so the doctor knows who is in the bed. Spoken in English and never
 # machine-translated: free-text history, procedure and drug names are too easy for a translator to mangle.
 
-# "Watch for" teaching notes, keyed by the history's procedure_key (post-op) or condition_key (casualty).
+# Built-in "watch for" teaching notes, keyed by the history's procedure_key (post-op) or condition_key (casualty).
+# "note" is read aloud, so it carries no citations; "sources" are shown on screen only. These seed the
+# teaching-notes library in the database as clinician-reviewed notes (see database.teaching_note_lookup).
 BRIEFING_NOTES = {
-    "pancreatectomy": (
+    "pancreatectomy": dict(note=(
         "After a pancreatectomy, send drain fluid amylase from day 3: more than 3 times the upper limit of normal "
-        "serum amylase means a pancreatic fistula (ISGPS 2016). Blood in the drain or NG tube can be a sentinel bleed "
+        "serum amylase means a pancreatic fistula. Blood in the drain or NG tube can be a sentinel bleed "
         "before a major haemorrhage, so tell the senior at once. Check blood glucose, and think of delayed gastric "
         "emptying if NG output stays high."),
-    "laparotomy_resection": (
+        sources=["ISGPS 2016 definition of postoperative pancreatic fistula (Bassi et al., Surgery 2017)"]),
+    "laparotomy_resection": dict(note=(
         "After a bowel resection, an anastomotic leak most often shows between day 3 and day 7: fever, a rising pulse, "
         "worsening abdominal pain, or bilious or faeculent drain fluid. Ileus usually settles by day 3 to 5, so chart "
-        "NG output and ask about flatus."),
-    "appendicectomy": (
+        "NG output and ask about flatus."), sources=[]),
+    "appendicectomy": dict(note=(
         "After an appendicectomy, fever after day 3, new pelvic pain or diarrhoea suggests a pelvic or "
-        "intra-abdominal collection. Check the port sites for infection."),
-    "hip_replacement": (
+        "intra-abdominal collection. Check the port sites for infection."), sources=[]),
+    "hip_replacement": dict(note=(
         "After a hip replacement, keep hip precautions to prevent dislocation, check Hb for blood loss, continue VTE "
-        "prophylaxis, and check sensation and movement of the foot for sciatic nerve injury."),
-    "fever_abdominal_pain": (
+        "prophylaxis, and check sensation and movement of the foot for sciatic nerve injury."), sources=[]),
+    "fever_abdominal_pain": dict(note=(
         "Fever with right upper abdominal pain: think cholangitis or a liver abscess. Screen for sepsis with qSOFA and "
         "lactate, and take blood cultures before the first antibiotic dose."),
-    "pneumonia": (
+        sources=["Tokyo Guidelines 2018 for acute cholangitis", "Surviving Sepsis Campaign 2021"]),
+    "pneumonia": dict(note=(
         "Score pneumonia severity with CURB-65: confusion, urea above 7, respiratory rate 30 or more, systolic BP below "
         "90 or diastolic 60 or less, and age 65 or more. New wheeze: look for bronchospasm and ask about COPD."),
-    "dengue": (
+        sources=["CURB-65 (Lim et al., Thorax 2003)"]),
+    "dengue": dict(note=(
         "Dengue: the critical phase starts around the time the fever settles, usually day 3 to 7. Warning signs are "
         "abdominal pain, persistent vomiting, bleeding gums, lethargy, a large liver, and a rising haematocrit with a "
-        "falling platelet count."),
+        "falling platelet count."), sources=["WHO dengue guidelines 2009"]),
 }
+
+# Names a doctor might say for an operation or condition -> the library's standard topic name.
+# Claude adds to this (in the database) when it meets a new name, so the lookup is free next time.
+TOPIC_ALIASES = {
+    "whipple": "pancreatectomy", "whipples": "pancreatectomy", "whipple's": "pancreatectomy",
+    "whipple procedure": "pancreatectomy", "pancreaticoduodenectomy": "pancreatectomy",
+    "whipple's pancreaticoduodenectomy": "pancreatectomy", "pancreatectomy": "pancreatectomy",
+    "distal pancreatectomy": "pancreatectomy",
+    "laparotomy": "laparotomy_resection", "bowel resection": "laparotomy_resection",
+    "small bowel resection": "laparotomy_resection", "small-bowel resection": "laparotomy_resection",
+    "emergency laparotomy": "laparotomy_resection", "laparotomy_resection": "laparotomy_resection",
+    "appendicectomy": "appendicectomy", "appendectomy": "appendicectomy",
+    "laparoscopic appendicectomy": "appendicectomy", "lap appendicectomy": "appendicectomy",
+    "hip replacement": "hip_replacement", "total hip replacement": "hip_replacement", "thr": "hip_replacement",
+    "hip_replacement": "hip_replacement",
+    "pneumonia": "pneumonia", "community acquired pneumonia": "pneumonia", "cap": "pneumonia",
+    "dengue": "dengue", "dengue fever": "dengue",
+    "fever with abdominal pain": "fever_abdominal_pain", "fever_abdominal_pain": "fever_abdominal_pain",
+}
+
+
+def normalise_topic(text: str) -> str:
+    t = re.sub(r"[^a-z0-9' ]+", " ", (text or "").lower().replace("_", " "))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def stage_for(post_op_day: Optional[int]) -> str:
+    """Post-op days grouped where the risks change, so day 4 and day 6 share a note."""
+    if post_op_day is None:
+        return "any"
+    return "day 0-1" if post_op_day <= 1 else "day 2-3" if post_op_day <= 3 else "day 4-7" if post_op_day <= 7 else "day 8+"
+
 
 _BRIEF_WORDS = (r"\b(?:history|histories|brief|briefing|background|details?|summary|summari[sz]e|tell me about|"
                 r"who is|who's|case|patient info|itihaas|itihas|batao|bataiye|bataao)\b")
@@ -895,6 +932,13 @@ def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
         sections.append(("Last recorded", last))
     spoken.append("Ready for today's readings." if post_op else "Go ahead with the readings.")
 
-    note = BRIEFING_NOTES.get(h.get("procedure_key") or h.get("condition_key") or "")
-    return {"bed_id": bed["bed_id"], "spoken": " ".join(spoken), "teaching_note": note,
+    topic = h.get("procedure_key") or h.get("condition_key") or ""
+    builtin = BRIEFING_NOTES.get(topic)
+    pod = _days_since(h.get("surgery_date")) if post_op else None
+    return {"bed_id": bed["bed_id"], "spoken": " ".join(spoken),
+            "teaching_note": builtin["note"] if builtin else None,
+            "teaching_sources": builtin["sources"] if builtin else [],
+            # what the teaching-notes library is asked for: the topic, or the operation as written
+            "note_topic": topic or None, "note_asked_about": h.get("procedure") or bed.get("admitting_diagnosis"),
+            "note_ward": bed.get("ward_type"), "note_stage": stage_for(pod) if post_op else "any",
             "sections": [{"label": l, "text": t} for l, t in sections]}

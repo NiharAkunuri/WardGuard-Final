@@ -152,6 +152,21 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 .mic.hfwake{background:#0e9f6e;box-shadow:0 0 0 0 rgba(14,159,110,.5);animation:hw 2.4s infinite}
 @keyframes hw{0%,100%{box-shadow:0 0 0 0 rgba(14,159,110,.45)}50%{box-shadow:0 0 0 10px rgba(14,159,110,0)}}
 @media (max-width:600px){.mic{width:110px;height:110px;font-size:40px}.hfrow{flex-direction:column;align-items:stretch}.hfbtn{padding:13px;font-size:15px}.top .tb,#resetBtn{display:none}}
+.aib{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.06em;padding:1px 6px;border-radius:6px;background:#6d3fd1;color:#fff;margin-left:6px;vertical-align:1px}
+.aib.draft{background:var(--amber)}
+.rob{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;border:1px solid var(--line,#ccd);color:var(--muted,#667);margin-left:6px;vertical-align:1px}
+.msg details.sent{margin-top:6px;font-size:12px}
+.msg details.sent summary{cursor:pointer;color:var(--muted);font-weight:600}
+.msg details.sent pre,.notes pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:4px 0 0;font-size:11.5px}
+.msg .pts{margin:4px 0 0;padding-left:18px}
+.hx .src{margin:-4px 10px 10px;font-size:12px;color:var(--muted)}
+.modal select{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.modal h4{margin:14px 0 2px;font-size:14px}
+.modal .card.wide{max-width:760px;max-height:88vh;overflow:auto}
+.notes .n{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:8px 0;font-size:13.5px}
+.notes .n small{color:var(--muted)}
+.notes .n .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+#claudeStatus{cursor:pointer}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:10}
 </style>
 </head>
@@ -163,6 +178,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
     <option value="auto">Auto · reply in the language spoken</option><option value="en-IN">English (India)</option><option value="codemix">Hinglish</option><option value="hi-IN">हिन्दी Hindi</option><option value="kn-IN">ಕನ್ನಡ Kannada</option><option value="ta-IN">தமிழ் Tamil</option><option value="te-IN">తెలుగు Telugu</option><option value="mr-IN">मराठी Marathi</option><option value="bn-IN">বাংলা Bengali</option><option value="gu-IN">ગુજરાતી Gujarati</option><option value="ml-IN">മലയാളം Malayalam</option><option value="pa-IN">ਪੰਜਾਬੀ Punjabi</option>
   </select>
   <span class="status" id="status">Checking voice engine…</span>
+  <span class="status" id="claudeStatus" title="Claude helpers: open Settings">Claude: checking…</span>
   <button id="settingsBtn">⚙ Settings</button>
   <a class="tb" href="/dashboard" target="_blank" rel="noopener">▦ DB Dashboard</a>
   <a class="tb" href="/docs" target="_blank" rel="noopener">API</a>
@@ -226,11 +242,35 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 </div>
 
 <div class="modal hidden" id="modal"><div class="card">
-  <h3>Settings · Sarvam AI</h3>
+  <h3>Settings</h3>
+  <h4 style="margin-top:0">Sarvam AI (voice)</h4>
   <p class="hint" style="margin:0">Paste a key from dashboard.sarvam.ai. It is kept in server memory only and is lost when the container restarts. For a permanent key, put <code>SARVAM_API_KEY</code> in <code>.env</code>.</p>
   <input id="keyIn" type="password" placeholder="Sarvam API subscription key" autocomplete="off">
   <div class="hint" id="keyState"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="mClear">Remove runtime key</button><button class="btn ghost" id="mClose">Close</button><button class="btn" id="mSave">Save key</button></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="mClear">Remove runtime key</button><button class="btn" id="mSave">Save key</button></div>
+  <h4>Claude (optional) <span class="aib">AI</span></h4>
+  <p class="hint" style="margin:0">Reads values the rules miss, takes corrections ("scratch the temperature"), explains "why is P-22 red?", and drafts teaching notes for operations with no note yet. It never computes a score, never saves without your confirm, and gives no drug doses. Only de-identified data is sent: ward, age band, sex, operation, post-op day, readings and scores; never the name, bed, hospital or dates. The key is kept in server memory only. For real patients, use an account with zero data retention.</p>
+  <input id="cKeyIn" type="password" placeholder="Anthropic API key" autocomplete="off">
+  <select id="cModel" aria-label="Claude model"></select>
+  <div class="hint" id="cKeyState" style="margin-top:6px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="cClear">Remove Claude key</button><button class="btn ghost" id="notesBtn">📚 Teaching notes</button><button class="btn ghost" id="sentBtn">Sent to Claude log</button><button class="btn" id="cSave">Save Claude key</button></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn ghost" id="mClose">Close</button></div>
+</div></div>
+
+<div class="modal hidden" id="notesModal"><div class="card wide notes">
+  <h3 style="margin-top:0">📚 Teaching-notes library</h3>
+  <p class="hint" style="margin:0">One note per operation or condition and post-op stage, reused for every bed. Built-in notes are clinician-reviewed; Claude drafts stay marked <span class="aib draft">AI DRAFT</span> until a clinician reviews them. Notes hold no patient data and are kept when the demo is reset. Sources are shown here and on screen, never read aloud.</p>
+  <form id="lookupForm" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><input id="lookupIn" placeholder="Look up any operation or condition, e.g. thyroidectomy" style="flex:1;min-width:200px;margin:0"><select id="lookupStage" style="width:auto"><option value="any">any stage</option><option>day 0-1</option><option>day 2-3</option><option>day 4-7</option><option>day 8+</option></select><button class="btn">Look up</button></form>
+  <div id="lookupOut"></div>
+  <div id="notesList"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><a class="btn ghost" href="/api/teaching-notes/export" download>⬇ Export JSON</a><button class="btn ghost" id="notesClose">Close</button></div>
+</div></div>
+
+<div class="modal hidden" id="sentModal"><div class="card wide notes">
+  <h3 style="margin-top:0">Sent to Claude</h3>
+  <p class="hint" style="margin:0">Every request since the server started, with exactly what left this server.</p>
+  <div id="sentList"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn ghost" id="sentClose">Close</button></div>
 </div></div>
 
 <script>
@@ -259,6 +299,22 @@ async function loadConfig(){
   else{s.className='status';s.textContent='Sarvam Voice API: Key not set (Zero-Key Browser Voice Mode Active)'}
   updateMicHint();if(window.hfRefreshAvailability)hfRefreshAvailability();
   $('keyState').textContent=S.config.sarvam_configured?`Key active (source: ${S.config.sarvam_key_source}).`:'No key set.';
+  const c=$('claudeStatus');
+  c.className='status'+(S.config.claude_configured?' ok':'');
+  c.textContent=S.config.claude_configured?`Claude: ${S.config.claude_model_name} on`:'Claude: key not set';
+  $('cKeyState').textContent=S.config.claude_configured?`Claude key active (source: ${S.config.claude_key_source}). Model: ${S.config.claude_model_name}.`:'Claude key not set. The app runs on the rules alone.';
+  $('cModel').innerHTML=Object.entries(S.config.claude_models||{}).map(([id,n])=>`<option value="${id}"${id===S.config.claude_model?' selected':''}>${esc(n)}${id==='claude-haiku-5-5'?' (default, fastest)':''}</option>`).join('');
+}
+// Under every Claude-assisted answer: what was sent, so anyone can check that nothing identifying left.
+function sentHtml(req){
+  if(!req)return '';
+  const head=req.ok?`Sent to Claude · ${esc(req.model_name)} · ${req.ms??'?'} ms`:`Claude: ${esc(req.error||'not used')}`;
+  return `<details class="sent"><summary>${head}</summary><pre>${esc(JSON.stringify(req.sent,null,1))}</pre></details>`;
+}
+function noteSrc(r){
+  const src=(r.teaching_sources||[]),draft=r.teaching_origin==='claude'&&r.teaching_status!=='reviewed';
+  if(!r.teaching_note)return '';
+  return `<div class="src">${draft?'<span class="aib draft">AI DRAFT</span> not yet reviewed by a clinician. ':r.teaching_origin==='claude'?'<span class="aib">AI</span> reviewed. ':''}${src.length?'Sources: '+src.map(esc).join('; '):''}</div>`;
 }
 function lang(){return $('lang').value}
 // 'auto' replies in the language the doctor last spoke: Sarvam STT reports it; typed or Wispr text is
@@ -329,7 +385,7 @@ async function toggleVte(k){
 }
 document.addEventListener('click',ev=>{const t=ev.target.closest('#vte button[data-k]');if(t)toggleVte(t.dataset.k)});
 $('briefBtn').onclick=ev=>{ev.preventDefault();ev.stopPropagation(); // a tap here, not a toggle of the panel
-  const r=S.brief;if(!r)return;say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:''));S.speech=speakReply(r)};
+  const r=S.brief;if(!r)return;say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),aiExtra(r));S.speech=speakReply(r)};
 function renderWorkspace(){
   const b=S.detail.bed;
   $('pName').textContent=`${b.bed_id} · ${b.patient_name}, ${b.age}${b.sex}`;
@@ -338,7 +394,7 @@ function renderWorkspace(){
   const vh=b.vte_history||[];
   $('vte').innerHTML='<span class="hint" title="Counts in every Wells score unless a round says otherwise">DVT history on record (Wells):</span>'+Object.entries(VTE).map(([k,l])=>`<button data-k="${k}" class="${vh.includes(k)?'on':''}" aria-pressed="${vh.includes(k)}">${vh.includes(k)?'✓ ':''}${l}</button>`).join('');
   const bf=S.brief&&S.brief.briefing;
-  $('hxBody').innerHTML=bf?`<dl>${bf.sections.map(x=>`<dt>${esc(x.label)}</dt><dd>${esc(x.text)}</dd>`).join('')}</dl>`+(bf.teaching_note?`<div class="watch"><b>Watch for:</b> ${esc(bf.teaching_note)}</div>`:''):'';
+  $('hxBody').innerHTML=bf?`<dl>${bf.sections.map(x=>`<dt>${esc(x.label)}</dt><dd>${esc(x.text)}</dd>`).join('')}</dl>`+(bf.teaching_note?`<div class="watch"><b>Watch for:</b> ${esc(bf.teaching_note)}</div>`+noteSrc(S.brief):''):'';
   document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===mode()));
   renderSim();renderScores();renderIsbar();
   const r=S.resp[S.sel];$('confirmRow').classList.toggle('hidden',!(r&&r.status==='awaiting_confirm'));
@@ -381,10 +437,15 @@ function renderIsbar(){
 }
 
 // ---------------- conversation
-function say(cls,who,txt){(S.convo[S.sel]=S.convo[S.sel]||[]).push({cls,who,txt});renderConvo()}
+function say(cls,who,txt,extra){(S.convo[S.sel]=S.convo[S.sel]||[]).push({cls,who,txt,...(extra||{})});renderConvo()}
+function aiExtra(r){
+  const a=r&&r.ai;if(!a)return null;
+  const pts=r.explain_points&&r.explain_points.length?r.explain_points:null;
+  return {ai:!!a.used,req:a.request||null,pts,dropped:a.dropped&&a.dropped.length?a.dropped:null};
+}
 function renderConvo(){
   const c=$('convo'),list=S.convo[S.sel]||[];
-  c.innerHTML=list.length?list.map(m=>`<div class="msg ${m.cls}"><small>${esc(m.who)}</small>${esc(m.txt)}</div>`).join(''):`<div class="empty">Hold the mic and speak the bedside note${S.scripts[S.sel]?', or press "Simulate Turn 1" to play the demo script for this bed':''}.</div>`;
+  c.innerHTML=list.length?list.map(m=>`<div class="msg ${m.cls}"><small>${esc(m.who)}${m.ai?'<span class="aib" title="Claude helped with this answer">AI</span>':''}${m.rulesOnly?'<span class="rob" title="The rules read this turn on their own, so nothing was sent to Claude">Rules only · Claude not needed</span>':''}</small>${esc(m.txt)}${m.pts?'<ul class="pts">'+m.pts.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':''}${m.dropped?`<div class="hint">Claude suggestions dropped: ${m.dropped.map(esc).join('; ')}</div>`:''}${sentHtml(m.req)}</div>`).join(''):`<div class="empty">Hold the mic and speak the bedside note${S.scripts[S.sel]?', or press "Simulate Turn 1" to play the demo script for this bed':''}.</div>`;
   c.scrollTop=c.scrollHeight;
 }
 
@@ -396,11 +457,16 @@ async function sendTurn(text,who='Doctor',detectedLang=null){
   catch(e){say('bad','Error',e.message);return}
   if(r.status==='briefing'){ // "history of bed C-14": switch to that bed, read the history, record nothing
     if(r.bed_id!==S.sel)await selectBed(r.bed_id);
-    say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:''));
+    say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),aiExtra(r));
+    S.speech=speakReply(r);return r;
+  }
+  if(r.status==='explain'){ // "why is P-22 red?": switch to that bed, explain, record nothing
+    if(r.bed_id!==S.sel)await selectBed(r.bed_id);
+    say('ai','WardGuard · why '+(r.risk||''),r.talkback,{...(aiExtra(r)||{}),pts:r.explain_points&&r.explain_points.length?r.explain_points:null});
     S.speech=speakReply(r);return r;
   }
   const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
-  say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
+  say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback,aiExtra(r)||(S.config.claude_configured&&r.status!=='error'?{rulesOnly:true}:null));
   S.speech=speakReply(r); // hands-free mode waits on this before listening again
   S.resp[S.sel]=r.status==='cancelled'?null:r;
   return r;
@@ -584,7 +650,35 @@ $('settingsBtn').onclick=()=>$('modal').classList.remove('hidden');
 $('mClose').onclick=()=>$('modal').classList.add('hidden');
 $('mSave').onclick=async()=>{const k=$('keyIn').value.trim();if(!k)return;try{await api('/api/config/sarvam-key',{method:'POST',body:JSON.stringify({api_key:k})});$('keyIn').value='';await loadConfig();toast('Sarvam key active')}catch(e){toast('Key rejected: '+e.message)}};
 $('mClear').onclick=async()=>{await api('/api/config/sarvam-key',{method:'DELETE'});await loadConfig();toast('Runtime key removed')};
-$('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows, removes a Sarvam key entered in Settings, and reseeds the 6 beds.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await loadConfig();await refresh();renderConvo();toast('Demo reset')};
+$('claudeStatus').onclick=()=>$('modal').classList.remove('hidden');
+$('cSave').onclick=async()=>{const k=$('cKeyIn').value.trim();if(!k)return;$('cKeyState').textContent='Checking the key with Anthropic…';
+  try{const r=await api('/api/config/claude-key',{method:'POST',body:JSON.stringify({api_key:k})});$('cKeyIn').value='';await loadConfig();
+    const c=r.claude_key_check||{};if(c.ok)toast('Claude key checked and active');else{toast(c.message||'Claude key saved');$('cKeyState').textContent=c.message}}
+  catch(e){await loadConfig();$('cKeyState').textContent='✕ '+e.message;$('cKeyState').style.color='var(--red)';toast('Key rejected')}};
+$('cClear').onclick=async()=>{await api('/api/config/claude-key',{method:'DELETE'});await loadConfig();toast('Claude key removed')};
+$('cModel').onchange=async()=>{try{await api('/api/config/claude-model',{method:'POST',body:JSON.stringify({model:$('cModel').value})});await loadConfig();toast('Model: '+S.config.claude_model_name)}catch(e){toast(e.message)}};
+function noteCard(n){
+  const draft=n.origin==='claude'&&n.status!=='reviewed';
+  return `<div class="n"><b>${esc(n.display_name)}</b> <small>· ${esc(n.ward_type)} · ${esc(n.stage)} · used ${n.uses}×</small> ${n.origin==='builtin'?'<span class="hint">built-in · reviewed</span>':n.status==='rejected'?'<span class="hint">rejected</span>':draft?'<span class="aib draft">AI DRAFT</span>':'<span class="aib">AI</span> <span class="hint">reviewed by '+esc(n.reviewed_by||'')+'</span>'}
+    <div style="margin-top:4px">${esc(n.note)}</div>${n.sources&&n.sources.length?`<small>Sources: ${n.sources.map(esc).join('; ')}</small>`:''}
+    ${n.origin==='claude'?`<div class="acts">${n.status!=='reviewed'?`<button class="btn" data-rv="${n.note_id}" data-st="reviewed">✓ Mark reviewed</button>`:''}${n.status!=='rejected'?`<button class="btn ghost" data-rv="${n.note_id}" data-st="rejected">✕ Reject</button>`:''}</div>`:''}</div>`;
+}
+async function loadNotes(){const list=await api('/api/teaching-notes');$('notesList').innerHTML=list.map(noteCard).join('')}
+$('notesBtn').onclick=async()=>{$('notesModal').classList.remove('hidden');await loadNotes()};
+$('notesClose').onclick=()=>$('notesModal').classList.add('hidden');
+$('notesList').onclick=async ev=>{const b=ev.target.closest('button[data-rv]');if(!b)return;
+  const who=prompt('Reviewer name (kept with the note):','Dr ');if(!who||who.trim().length<2)return;
+  await api(`/api/teaching-notes/${b.dataset.rv}/review`,{method:'POST',body:JSON.stringify({status:b.dataset.st,reviewer:who.trim()})});await loadNotes();toast('Note '+b.dataset.st)};
+$('lookupForm').onsubmit=async ev=>{ev.preventDefault();const t=$('lookupIn').value.trim();if(t.length<3)return;
+  $('lookupOut').innerHTML='<div class="hint">Looking up…</div>';
+  try{const r=await api('/api/teaching-notes/lookup',{method:'POST',body:JSON.stringify({topic:t,stage:$('lookupStage').value})});
+    $('lookupOut').innerHTML=r.teaching_note?`<div class="n" style="border-color:var(--accent)"><b>${esc(t)}</b> ${r.ai?'<span class="aib">AI</span> <span class="hint">new: drafted by Claude now and saved</span>':'<span class="hint">from the library</span>'}<div style="margin-top:4px">${esc(r.teaching_note)}</div>${r.teaching_sources.length?'<small>Sources: '+r.teaching_sources.map(esc).join('; ')+'</small>':''}${r.ai?`<div class="msg" style="max-width:none;padding:0;background:none">${sentHtml(r.ai)}</div>`:''}</div>`
+      :`<div class="hint">${r.ai&&r.ai.error?esc(r.ai.error):S.config.claude_configured?'No note found.':'No note in the library for this yet. Add a Claude key to draft one.'}</div>`;
+    await loadNotes()}catch(e){$('lookupOut').innerHTML='<div class="hint">'+esc(e.message)+'</div>'}};
+$('sentBtn').onclick=async()=>{$('sentModal').classList.remove('hidden');const l=await api('/api/claude/sent');
+  $('sentList').innerHTML=l.length?l.map(x=>`<div class="n"><b>#${x.id} ${esc(x.purpose)}</b> <small>· ${esc(x.at)} · ${esc(x.model_name)} · ${x.ok?'ok':esc(x.error||'failed')}${x.input_tokens!=null?` · ${x.input_tokens} in / ${x.output_tokens} out tokens`:''}</small><pre>${esc(JSON.stringify(x.sent,null,1))}</pre></div>`).join(''):'<div class="hint">Nothing has been sent to Claude yet.</div>'};
+$('sentClose').onclick=()=>$('sentModal').classList.add('hidden');
+$('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows, removes Sarvam and Claude keys entered in Settings, and reseeds the 6 beds. The teaching-notes library is kept.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await loadConfig();await refresh();renderConvo();toast('Demo reset')};
 $('lang').value=store.get('wg-reply-lang','auto');
 $('lang').onchange=()=>{store.set('wg-reply-lang',lang());updateMicHint()};
 if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{};

@@ -13,6 +13,8 @@ services:
       SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
       SARVAM_TRANSLATE_MODEL: ${SARVAM_TRANSLATE_MODEL:-sarvam-translate:v1}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-haiku-5-5}
       DATABASE_PATH: ${DATABASE_PATH:-/app/data/wardguard.db}
     volumes:
       - wardguard-data:/app/data

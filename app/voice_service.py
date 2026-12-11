@@ -10,6 +10,7 @@ Design rules
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -135,6 +136,22 @@ def split_wav(audio: bytes, max_seconds: int = STT_MAX_SECONDS, search_seconds: 
     return out
 
 
+_TRANSIENT = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError, httpx.ConnectError, httpx.PoolTimeout)
+
+
+async def _post(client: httpx.AsyncClient, url: str, **kw) -> httpx.Response:
+    """POST with one retry when Sarvam drops the connection ("server disconnected without sending a
+    response"). That happens on a reused keep-alive connection the server has already closed; the
+    retry goes out on a fresh connection, so a ward round does not lose the turn."""
+    try:
+        return await client.post(url, **kw)
+    except _TRANSIENT as exc:
+        log.warning("Sarvam %s: %s: %s. Retrying once.", url.rsplit("/", 1)[-1], exc.__class__.__name__, exc)
+        await asyncio.sleep(0.4)
+        async with httpx.AsyncClient(timeout=client.timeout) as fresh:
+            return await fresh.post(url, **kw)
+
+
 async def speech_to_text(audio: bytes, filename: str, content_type: str, language: str) -> Dict:
     key = api_key()
     if not key:
@@ -163,8 +180,13 @@ async def _stt_one(client: httpx.AsyncClient, key: str, audio: bytes, filename: 
         # keyterms (saaras:v4 only) boosts clinical vocabulary; retry without it if the API rejects it.
         extras = [{"keyterms": json.dumps(STT_KEYTERMS)}, {}] if model.startswith("saaras:v4") else [{}]
         for extra in extras:
-            r = await client.post(f"{BASE}/speech-to-text", headers=_headers(key),
-                                  data={**base, **extra}, files={"file": (filename, audio, content_type)})
+            try:
+                r = await _post(client, f"{BASE}/speech-to-text", headers=_headers(key),
+                                data={**base, **extra}, files={"file": (filename, audio, content_type)})
+            except _TRANSIENT as exc:  # Sarvam hung up on this variant: try the next one
+                last = f"connection dropped ({exc.__class__.__name__})"
+                log.warning("Sarvam STT %s %s dropped: %s", model, "with keyterms" if extra else "", exc)
+                continue
             if r.status_code == 200:
                 j = r.json()
                 return {"status": "ok", "transcript": j.get("transcript", ""), "model": model,
@@ -186,7 +208,7 @@ async def translate(text: str, target: str) -> Dict:
     last = ""
     async with httpx.AsyncClient(timeout=30) as client:
         for model in dict.fromkeys([translate_model(), "mayura:v1"]):
-            r = await client.post(f"{BASE}/translate", headers=_headers(key), json={
+            r = await _post(client, f"{BASE}/translate", headers=_headers(key), json={
                 "input": text[:1900], "source_language_code": "en-IN", "target_language_code": target, "model": model})
             if r.status_code == 200:
                 return {"status": "ok", "translated_text": r.json().get("translated_text", text), "model": model}
@@ -206,7 +228,7 @@ async def text_to_speech(text: str, language: str) -> Dict:
     async with httpx.AsyncClient(timeout=30) as client:
         for model, speaker in tts_attempts(tts_model(), os.environ.get("SARVAM_TTS_SPEAKER")):
             body = tts_body(text, lang, model, speaker)
-            r = await client.post(f"{BASE}/text-to-speech", headers=_headers(key), json=body)
+            r = await _post(client, f"{BASE}/text-to-speech", headers=_headers(key), json=body)
             if r.status_code == 200:
                 audios = r.json().get("audios") or []
                 if audios:

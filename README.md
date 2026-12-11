@@ -88,6 +88,32 @@ Before taking readings, ask Wardy who is in the bed. Say **"history of bed C-14"
 
 The key never reaches the browser. If any Sarvam call fails, the app falls back to the browser voice and the ward round carries on. Every Sarvam endpoint returns HTTP 200 with `{"status":"key_not_set"}` when no key is set.
 
+## Optional: Claude in the loop (helps where the rules can't)
+
+With no key the app is unchanged and the pill shows **Claude: key not set**. Paste an Anthropic key in
+⚙ Settings (kept in server memory only) or set `ANTHROPIC_API_KEY`. Default model: Claude Haiku 5.5.
+
+| Helper | What Claude does | What it never does |
+|---|---|---|
+| Fallback reading | Reads values the regex parser missed ("monitor reads 110 beats"). Every value must quote the words it came from; a value whose quote is not in the sentence is dropped. Rules win on any conflict, the same range checks apply, and the talkback says "AI assisted with pulse" before the read-back. | Save anything: the doctor still confirms |
+| Corrections | "Scratch the temperature", "pulse was 108 not 118" | |
+| Explain | "Why is P-22 red?" in plain words, from the rule outputs | Compute or change a score or the colour |
+| Teaching notes | Drafts a "watch for" note for an operation or condition the library has no note for | Give drug doses (a note with a dose is refused) |
+
+**Privacy gate.** Only de-identified fields are sent: ward type, age band, sex, operation, post-op day, readings,
+scores and flags, and the spoken sentence with names, bed IDs, ID-like numbers and dates removed. A last check
+refuses to send anything that still contains one. Each AI answer carries an **AI** badge and a
+"Sent to Claude" record showing exactly what left the server (all requests: Settings → Sent to Claude log). For
+real patient data, use an Anthropic account with zero data retention.
+
+**Teaching-notes library** (`teaching_notes` table, same SQLite file, kept across Reset Demo). Lookup order:
+clinician-reviewed note → Claude draft → ask Claude once and save the answer as a draft. Synonyms ("Whipple's")
+map to one topic, and notes are keyed by post-op stage (day 0-1, 2-3, 4-7, 8+). Citations such as "ISGPS 2016" live
+in a separate sources field: shown on screen, never read aloud. Review, reject or export notes in Settings →
+📚 Teaching notes (`GET /api/teaching-notes/export`).
+
+If Claude is slow, refuses or fails, the turn falls back to the rules silently.
+
 ### Environment variables (all optional)
 
 | Variable | Default | Purpose |
@@ -98,6 +124,8 @@ The key never reaches the browser. If any Sarvam call fails, the app falls back 
 | `SARVAM_TTS_SPEAKER` | *(model default)* | Voice persona |
 | `SARVAM_TRANSLATE_MODEL` | `sarvam-translate:v1` | Translation model (falls back to `mayura:v1`) |
 | `GEMINI_API_KEY` | *(empty)* | Reported in `/api/config/status` only. **No LLM is used anywhere in scoring.** |
+| `ANTHROPIC_API_KEY` | *(empty)* | Turns on the optional Claude helpers (or paste a key in Settings) |
+| `CLAUDE_MODEL` | `claude-haiku-5-5` | Claude model; Sonnet 5.5 and Opus 5.5 can be picked in Settings |
 | `DATABASE_PATH` | `/app/data/wardguard.db` | SQLite file (kept on a Docker volume) |
 
 ---

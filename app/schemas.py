@@ -105,6 +105,21 @@ class KeyRequest(BaseModel):
     api_key: str = Field(..., min_length=8, max_length=300)
 
 
+class ModelRequest(BaseModel):
+    model: str = Field(..., max_length=60)
+
+
+class NoteReviewRequest(BaseModel):
+    status: Literal["reviewed", "rejected", "draft"]
+    reviewer: str = Field(..., min_length=2, max_length=80)
+
+
+class NoteLookupRequest(BaseModel):
+    topic: str = Field(..., min_length=3, max_length=120, description="Operation or condition, e.g. 'thyroidectomy'")
+    ward: Optional[Literal["POST_OP", "CASUALTY"]] = None
+    stage: Literal["any", "day 0-1", "day 2-3", "day 4-7", "day 8+"] = "any"
+
+
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2500)
     language: str = Field("en-IN", max_length=10)
