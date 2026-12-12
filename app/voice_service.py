@@ -400,8 +400,9 @@ _FOR_TRANSLATION = [
 ]
 
 
-def protect_terms(text: str, lang: str) -> Tuple[str, Dict[str, str]]:
-    """Swap clinical terms and BP values for XQn tokens. Returns (text, token -> spoken form)."""
+def protect_terms(text: str, lang: str, keep_terms: Optional[List[str]] = None) -> Tuple[str, Dict[str, str]]:
+    """Swap clinical terms and BP values for XQn tokens. Returns (text, token -> spoken form).
+    keep_terms: extra phrases kept exactly as written (in English), e.g. a patient's operation, drugs and name."""
     col = {"te-IN": 2, "hi-IN": 3}.get(lang, 1)
     for pat, rep in _FOR_TRANSLATION:
         text = re.sub(pat, rep, text)
@@ -413,6 +414,10 @@ def protect_terms(text: str, lang: str) -> Tuple[str, Dict[str, str]]:
         tok = _TOKEN.format(len(table) + 1)
         table[tok] = spoken
         return f" {tok} "
+
+    # longest first, so "small-bowel resection" is kept whole before "resection" alone
+    for term in sorted({t.strip() for t in keep_terms or [] if t and len(t.strip()) > 2}, key=lambda t: -len(t)):
+        text = re.sub(rf"(?<![\w-]){re.escape(term)}(?![\w-])", lambda m: keep(speakable(m.group(0))), text, flags=re.I)
 
     text = re.sub(_BP_VALUE, lambda m: keep(f"{m.group(1)} {_BY.get(lang, 'by')} {m.group(2)}"), text)
     # value + unit phrases stay whole, so the translator cannot split or reorder them
@@ -441,15 +446,31 @@ def restore_terms(translated: str, table: Dict[str, str]) -> Optional[str]:
     return re.sub(r"\s+([,.।])", r"\1", re.sub(r"\s+", " ", out)).strip()
 
 
-async def translate_for_speech(text: str, target: str) -> Dict:
+def split_sentences(text: str, limit: int = 900) -> List[str]:
+    """Pieces of at most about `limit` characters, cut after a full stop, so a long briefing fits the translator."""
+    parts, cur = [], ""
+    for sent in re.split(r"(?<=[.?!])\s+", text):
+        if cur and len(cur) + 1 + len(sent) > limit:
+            parts.append(cur)
+            cur = sent
+        else:
+            cur = f"{cur} {sent}".strip()
+    return parts + ([cur] if cur else [])
+
+
+async def translate_for_speech(text: str, target: str, keep_terms: Optional[List[str]] = None) -> Dict:
     """Translate talkback for TTS, keeping clinical terms in English sounds."""
     lang = tts_lang(target)
     if lang == "en-IN":
         return {"status": "ok", "translated_text": speakable(text), "protected": 0}
-    masked, table = protect_terms(text, lang)
-    tr = await translate(masked, lang)
-    if tr.get("status") != "ok":
-        return tr
+    masked, table = protect_terms(text, lang, keep_terms)
+    pieces = []
+    for part in split_sentences(masked):
+        tr = await translate(part, lang)
+        if tr.get("status") != "ok":
+            return tr
+        pieces.append(tr["translated_text"])
+    tr = {**tr, "translated_text": " ".join(pieces)}
     restored = restore_terms(tr["translated_text"], table)
     if restored is None:
         log.warning("Sarvam Translate altered a protected term; speaking English instead")

@@ -9,6 +9,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterator, List, Optional
 
 from . import clinical_engine as engine
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS beds (
     admitting_diagnosis TEXT NOT NULL,
     allergies TEXT NOT NULL DEFAULT 'None',
     vte_history TEXT NOT NULL DEFAULT '[]',  -- Wells history items on record, JSON list (see clinical_engine.VTE_RECORD_ITEMS)
+    vte_reviewed INTEGER NOT NULL DEFAULT 0,  -- 1 once the DVT history has been asked (first post-op round) or set on the record
     history TEXT NOT NULL DEFAULT '{}',      -- admission history for the spoken briefing, JSON (see SEED_HISTORY)
     risk_level TEXT NOT NULL DEFAULT 'GREEN' CHECK(risk_level IN ('GREEN', 'AMBER', 'RED')),
     latest_news2 INTEGER CHECK(latest_news2 IS NULL OR latest_news2 BETWEEN 0 AND 20),
@@ -70,7 +72,9 @@ CREATE TABLE IF NOT EXISTS escalations (
     isbar_payload TEXT NOT NULL,
     pending_labs TEXT NOT NULL DEFAULT '[]',
     acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0, 1)),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    level TEXT NOT NULL DEFAULT 'senior_resident' CHECK(level IN ('senior_resident', 'consultant')),
+    escalated_to INTEGER
 );
 
 -- Teaching-notes library. General clinical knowledge only, never patient data, so it is kept across
@@ -129,13 +133,15 @@ SEED_BEDS = [
     ("C-14", "CASUALTY", "Ramesh Kumar", 58, "M", "High fever & abdominal pain", "Penicillin", "AMBER", None, "ADMITTED"),
     ("C-08", "CASUALTY", "Suresh Gowda", 67, "M", "Community-acquired pneumonia", "None", "AMBER", 4, "ADMITTED"),
     ("C-03", "CASUALTY", "Anita Sharma", 34, "F", "Dengue fever monitoring", "None", "GREEN", 1, "ADMITTED"),
-    ("P-22", "POST_OP", "Kavita Devi", 62, "F", "Day 2 post-laparotomy", "Sulfa", "AMBER", None, "ADMITTED"),
+    ("P-22", "POST_OP", "Kavita Devi", 62, "F", "Day 2 post-laparotomy", "Sulfa", "AMBER", 1, "ADMITTED"),
     ("P-19", "POST_OP", "Mohammed Irfan", 49, "M", "Day 1 post-appendectomy", "None", "GREEN", 0, "ADMITTED"),
     ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "ADMITTED"),
     ("P-08", "POST_OP", "Prakash Reddy", 56, "M", "Day 4 post Whipple's pancreaticoduodenectomy", "None", "GREEN", 0, "ADMITTED"),
 ]
 # Wells DVT history on the patient record (recorded once at admission, used on every round).
 SEED_VTE_HISTORY = {"P-15": ["wells_previous_dvt"], "P-08": ["wells_active_cancer"]}
+# Beds whose DVT history was taken at admission. C-03 and P-19 have none yet, so their first round asks for it.
+SEED_VTE_REVIEWED = {"C-14", "C-08", "P-22", "P-15", "P-08"}
 SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4, "P-08": 5}
 
 # Admission history, read out by "Hey Wardy, history of bed P-22" (or just "Bed P-22") before the readings.
@@ -190,7 +196,33 @@ SEED_BASELINES = {
     "P-15": dict(respiration_rate=16, spo2_percent=97, on_supplemental_o2=False, systolic_bp=134, diastolic_bp=82,
                  pulse_rate=84, temperature_c=37.0, consciousness_acvpu="A", urine_output_6h_ml=380),
     "P-08": dict(respiration_rate=16, spo2_percent=97, on_supplemental_o2=False, systolic_bp=128, diastolic_bp=78,
-                 pulse_rate=86, temperature_c=37.2, consciousness_acvpu="A", urine_output_6h_ml=300, drain_output_ml=80),
+                 pulse_rate=86, temperature_c=37.2, consciousness_acvpu="A", urine_output_6h_ml=300, drain_output_ml=80,
+                 ng_output_ml=150),
+    # Day 2 after a small-bowel resection: the pulse is creeping up and the urine is falling (AKI flag, so AMBER).
+    # The demo round then adds a fever and a jump in drain output: the early picture of an anastomotic leak.
+    "P-22": dict(respiration_rate=18, spo2_percent=96, on_supplemental_o2=False, systolic_bp=118, diastolic_bp=74,
+                 pulse_rate=96, temperature_c=37.2, consciousness_acvpu="A", urine_output_6h_ml=180,
+                 drain_output_ml=100, ng_output_ml=350),
+}
+
+# Earlier rounds before the baseline above, as (hours ago, observations), oldest first, so WardGuard can say
+# which way each reading is going. The baseline is the latest round and is saved "now".
+#   P-08 (Whipple's, day 4): NG and drain output falling round after round, pulse and temperature settling: recovering.
+#   P-22 (small-bowel resection, day 2): pulse climbing, urine falling, drain and NG output creeping up.
+_ROUND = dict(on_supplemental_o2=False, consciousness_acvpu="A")
+SEED_EARLIER_ROUNDS = {
+    "P-08": [(24, dict(_ROUND, respiration_rate=18, spo2_percent=96, systolic_bp=124, diastolic_bp=76, pulse_rate=96,
+                       temperature_c=37.6, urine_output_6h_ml=260, drain_output_ml=150, ng_output_ml=600)),
+             (12, dict(_ROUND, respiration_rate=16, spo2_percent=97, systolic_bp=126, diastolic_bp=78, pulse_rate=90,
+                       temperature_c=37.4, urine_output_6h_ml=280, drain_output_ml=110, ng_output_ml=380))],
+    "P-22": [(24, dict(_ROUND, respiration_rate=16, spo2_percent=97, systolic_bp=126, diastolic_bp=78, pulse_rate=84,
+                       temperature_c=37.1, urine_output_6h_ml=320, drain_output_ml=80, ng_output_ml=300)),
+             (12, dict(_ROUND, respiration_rate=18, spo2_percent=96, systolic_bp=122, diastolic_bp=76, pulse_rate=90,
+                       temperature_c=37.2, urine_output_6h_ml=260, drain_output_ml=90, ng_output_ml=320))],
+    "P-15": [(24, dict(_ROUND, respiration_rate=16, spo2_percent=97, systolic_bp=138, diastolic_bp=84, pulse_rate=88,
+                       temperature_c=37.3, urine_output_6h_ml=350))],
+    "P-19": [(12, dict(_ROUND, respiration_rate=16, spo2_percent=97, systolic_bp=120, diastolic_bp=78, pulse_rate=86,
+                       temperature_c=37.2, urine_output_6h_ml=360))],
 }
 
 _version_lock = threading.Lock()
@@ -253,6 +285,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE beds ADD COLUMN vte_history TEXT NOT NULL DEFAULT '[]'")
             for bed_id, items in SEED_VTE_HISTORY.items():
                 conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(items), bed_id))
+        if "vte_reviewed" not in {r[1] for r in conn.execute("PRAGMA table_info(beds)")}:
+            # Databases created before the DVT-history question: mark the beds whose history is already known.
+            conn.execute("ALTER TABLE beds ADD COLUMN vte_reviewed INTEGER NOT NULL DEFAULT 0")
+            for bed_id in SEED_VTE_REVIEWED:
+                conn.execute("UPDATE beds SET vte_reviewed=1 WHERE bed_id=?", (bed_id,))
         if "history" not in {r[1] for r in conn.execute("PRAGMA table_info(beds)")}:
             # Databases created before the spoken briefing: add the column, the history and the new P-08 bed.
             conn.execute("ALTER TABLE beds ADD COLUMN history TEXT NOT NULL DEFAULT '{}'")
@@ -263,6 +300,11 @@ def init_db() -> None:
                         conn.execute("UPDATE beds SET history=? WHERE bed_id=?", (_history_json(conn, row[0]), row[0]))
                     else:
                         _seed_bed(conn, row)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(escalations)")}
+        if "level" not in cols:
+            # Databases created before auto-escalation: who the alert is with, and where it went next.
+            conn.execute("ALTER TABLE escalations ADD COLUMN level TEXT NOT NULL DEFAULT 'senior_resident'")
+            conn.execute("ALTER TABLE escalations ADD COLUMN escalated_to INTEGER")
         if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
             _seed(conn)
         _seed_teaching(conn)
@@ -286,14 +328,22 @@ def _seed_bed(conn: sqlite3.Connection, row: tuple) -> None:
            VALUES (?, ?, ?, ?, ?, date('now', ?), ?, ?, ?, ?, ?)""",
         (*row[:5], f"-{SEED_ADMIT_DAYS_AGO[bed_id]} days", *row[5:]),
     )
-    conn.execute("UPDATE beds SET vte_history=?, history=? WHERE bed_id=?",
-                 (json.dumps(SEED_VTE_HISTORY.get(bed_id, [])), _history_json(conn, bed_id), bed_id))
+    conn.execute("UPDATE beds SET vte_history=?, vte_reviewed=?, history=? WHERE bed_id=?",
+                 (json.dumps(SEED_VTE_HISTORY.get(bed_id, [])), int(bed_id in SEED_VTE_REVIEWED),
+                  _history_json(conn, bed_id), bed_id))
     obs = SEED_BASELINES.get(bed_id)
     if obs:
         bed = dict(conn.execute("SELECT * FROM beds WHERE bed_id=?", (bed_id,)).fetchone())
         bed["vte_history"] = json.loads(bed["vte_history"])
         scenario = "CASUALTY" if bed["ward_type"] == "CASUALTY" else "POST_OP"
-        a = engine.assess(obs, scenario, bed)
+        earlier = []
+        for hours, o in SEED_EARLIER_ROUNDS.get(bed_id, []):
+            entry_id = insert_entry(conn, bed_id, scenario, "Seeded earlier round", o,
+                                    engine.assess(o, scenario, bed, earlier), voice=False)
+            conn.execute("UPDATE clinical_entries SET created_at=datetime('now', ?) WHERE entry_id=?",
+                         (f"-{hours} hours", entry_id))
+            earlier.append(o)
+        a = engine.assess(obs, scenario, bed, earlier)
         assert a.news2 == bed["latest_news2"] and a.risk == bed["risk_level"], (bed_id, a.news2, a.risk)
         insert_entry(conn, bed_id, scenario, "Seeded admission baseline observations", obs, a, voice=False)
 
@@ -355,6 +405,21 @@ def insert_audit(conn, bed_id: str, action: str, payload: Dict, voice: bool = Fa
     return cur.lastrowid
 
 
+def log_event(bed_id: str, payload: Dict) -> int:
+    """A system event (auto-escalation, a WhatsApp alert) on the audit trail."""
+    with transaction() as conn:
+        log_id = insert_audit(conn, bed_id, "HIS_WRITEBACK", payload, voice=False)
+    bump_version()
+    return log_id
+
+
+def get_escalation(escalation_id: int) -> Optional[Dict]:
+    for e in list_escalations():
+        if e["escalation_id"] == escalation_id:
+            return e
+    return None
+
+
 def log_rejection(bed_id: str, payload: Dict) -> int:
     with transaction() as conn:
         log_id = insert_audit(conn, bed_id, "VALIDATION_REJECTED", payload, voice=False)
@@ -396,6 +461,52 @@ def acknowledge(escalation_id: int) -> bool:
     return changed
 
 
+# ---------------------------------------------------------------- auto-escalation
+# An alert nobody acknowledges does not sit quietly in a list: after the time its own ISBAR asks for
+# (AMBER: review within 1 hour; RED: within 30 minutes) it goes up to the consultant as RED.
+# The minutes can be shortened for a demo with WARDGUARD_AMBER_ACK_MIN / WARDGUARD_RED_ACK_MIN.
+
+def ack_minutes(severity: str) -> float:
+    default = {"AMBER": 60, "RED": 30}[severity]
+    return float(os.environ.get(f"WARDGUARD_{severity}_ACK_MIN") or default)
+
+
+def _utc(ts: str) -> datetime:
+    return datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def escalate_overdue(now: Optional[datetime] = None) -> List[int]:
+    """Send every unacknowledged senior-resident alert past its time to the consultant. Returns the new ids."""
+    now = now or datetime.now(timezone.utc)
+    made: List[int] = []
+    with transaction() as conn:
+        rows = conn.execute("SELECT * FROM escalations WHERE acknowledged=0 AND escalated_to IS NULL "
+                            "AND level='senior_resident' ORDER BY escalation_id").fetchall()
+        for r in rows:
+            limit = ack_minutes(r["severity"])
+            waited = (now - _utc(r["created_at"])).total_seconds() / 60
+            if waited < limit:
+                continue
+            isbar = json.loads(r["isbar_payload"])
+            note = f"Not acknowledged by the senior resident in {limit:g} minutes: escalated to the consultant."
+            isbar["S"] = f"{note} {isbar.get('S', '')}".strip()
+            isbar["R"] = f"Consultant review now. {isbar.get('R', '')}".strip()
+            cur = conn.execute(
+                """INSERT INTO escalations (bed_id, entry_id, severity, trigger_reason, isbar_payload, pending_labs, level)
+                   VALUES (?, ?, 'RED', ?, ?, ?, 'consultant')""",
+                (r["bed_id"], r["entry_id"], f"Unacknowledged {r['severity']} alert #{r['escalation_id']}; "
+                 + r["trigger_reason"], json.dumps(isbar, ensure_ascii=False), r["pending_labs"]))
+            conn.execute("UPDATE escalations SET escalated_to=? WHERE escalation_id=?", (cur.lastrowid, r["escalation_id"]))
+            conn.execute("UPDATE beds SET risk_level='RED' WHERE bed_id=?", (r["bed_id"],))
+            insert_audit(conn, r["bed_id"], "HIS_WRITEBACK", {
+                "event": "AUTO_ESCALATION", "from_escalation_id": r["escalation_id"], "escalation_id": cur.lastrowid,
+                "to": "consultant", "unacknowledged_minutes": round(waited), "limit_minutes": limit})
+            made.append(cur.lastrowid)
+    if made:
+        bump_version()
+    return made
+
+
 # ---------------------------------------------------------------- reads
 
 def _rows(sql: str, args=()) -> List[Dict]:
@@ -410,7 +521,7 @@ def _rows(sql: str, args=()) -> List[Dict]:
 
 def set_vte_history(bed_id: str, items: List[str]) -> None:
     with transaction() as conn:
-        conn.execute("UPDATE beds SET vte_history=? WHERE bed_id=?", (json.dumps(sorted(set(items))), bed_id))
+        conn.execute("UPDATE beds SET vte_history=?, vte_reviewed=1 WHERE bed_id=?", (json.dumps(sorted(set(items))), bed_id))
     bump_version()
 
 
@@ -438,6 +549,15 @@ def latest_entry(bed_id: str, scenario: Optional[str] = None) -> Optional[Dict]:
     return r[0] if r else None
 
 
+def recent_entries(bed_id: str, limit: int = 3, before_entry: Optional[int] = None) -> List[Dict]:
+    """The last saved rounds for a bed, oldest first (for trends)."""
+    sql, args = "SELECT * FROM clinical_entries WHERE bed_id=?", [bed_id]
+    if before_entry is not None:
+        sql += " AND entry_id < ?"
+        args.append(before_entry)
+    return list(reversed(_rows(sql + " ORDER BY entry_id DESC LIMIT ?", [*args, limit])))
+
+
 def list_escalations(bed_id: Optional[str] = None) -> List[Dict]:
     sql = "SELECT * FROM escalations"
     args = ()
@@ -448,6 +568,9 @@ def list_escalations(bed_id: Optional[str] = None) -> List[Dict]:
     for r in rows:
         r["isbar_payload"] = json.loads(r["isbar_payload"])
         r["pending_labs"] = json.loads(r["pending_labs"])
+        if r.get("level", "senior_resident") == "senior_resident" and not r["acknowledged"] and not r.get("escalated_to"):
+            due = _utc(r["created_at"]) + timedelta(minutes=ack_minutes(r["severity"]))
+            r["escalates_at"] = due.strftime("%Y-%m-%d %H:%M:%S")
     return rows
 
 

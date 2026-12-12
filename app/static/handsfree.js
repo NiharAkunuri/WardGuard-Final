@@ -29,6 +29,7 @@
     minSpeech: 300,
     maxTurn: 120000,
     cooldown: 1200,        // ignore the wake word right after we stop speaking
+    followUp: 7000,        // after WardGuard asks something, listen this long for the answer, no "Hey Wardy"
   };
 
   const HF = {
@@ -48,7 +49,7 @@
     reply: 'To answer, say "Hey Wardy", wait for the chime, then the values or "confirm".',
     capture: '● Listening… just pause when you finish.',
     thinking: 'Working on it…',
-    speaking: 'WardGuard is speaking…',
+    speaking: 'WardGuard is speaking… say "Hey Wardy, stop" to cut it off.',
   };
   function setState(s, extra) {
     HF.state = s;
@@ -108,6 +109,10 @@
     if (HF.rec) { try { HF.rec.remove(); } catch (e) {} }
     const rec = new HF.model.KaldiRecognizer(HF.ctx.sampleRate, GRAMMAR);
     rec.on('result', m => onWakeText(m.result.text));
+    // While WardGuard is talking, our own voice keeps the recogniser from ever closing a phrase, so a final
+    // 'result' would only come after the speech ends (and that recogniser is then replaced). Act on the
+    // partial text instead: "Hey Wardy" cuts the speech off the moment it is heard.
+    rec.on('partialresult', m => onPartialText(m.result && m.result.partial));
     HF.rec = rec;
   }
 
@@ -165,10 +170,12 @@
     const buf = e.inputBuffer, x = buf.getChannelData(0);
     let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
-    if (HF.state === 'wake' || HF.state === 'reply') {
-      // slow-tracking noise floor, used to decide when the doctor has stopped talking
-      HF.noise = rms < HF.noise ? 0.9 * HF.noise + 0.1 * rms : 0.995 * HF.noise + 0.005 * rms;
+    if (HF.state === 'wake' || HF.state === 'reply' || HF.state === 'speaking') {
+      // slow-tracking noise floor, used to decide when the doctor has stopped talking (not while we talk)
+      if (HF.state !== 'speaking') HF.noise = rms < HF.noise ? 0.9 * HF.noise + 0.1 * rms : 0.995 * HF.noise + 0.005 * rms;
       HF.frames = (HF.frames || 0) + 1;
+      // While WardGuard is talking the wake listener stays on, so "Hey Wardy" cuts it off (barge-in).
+      // Echo cancellation removes most of our own voice, and the grammar only accepts the wake phrase.
       if (!holding && Date.now() > HF.sleepUntil && HF.rec) HF.rec.acceptWaveform(buf);
     } else if (HF.capture) {
       HF.capture.feed(x, rms, buf);
@@ -185,15 +192,24 @@
     setState(awaitingReply ? 'reply' : 'wake');
   }
   function onWakeText(text) {
-    if (!['wake', 'reply'].includes(HF.state) || !text) return;
+    if (!['wake', 'reply', 'speaking'].includes(HF.state) || !text) return;
     dbg('wake recogniser: ' + text);
     if (WAKE_RE.test(text)) { HF.wakeAt = Date.now(); onWake(); }
   }
+  function onPartialText(text) {
+    if (HF.state !== 'speaking' || !text) return;
+    if (WAKE_RE.test(text)) { dbg('wake recogniser (partial, barge-in): ' + text); HF.wakeAt = Date.now(); onWake(); }
+  }
+  HF._onPartialText = onPartialText; // for tests in the console
   async function onWake() {
-    setState('capture');
-    speakSeq++; if (window.speechSynthesis) speechSynthesis.cancel(); if (audioEl) audioEl.pause();
+    const barge = HF.state === 'speaking';
+    HF.turnSeq = (HF.turnSeq || 0) + 1; // the turn that was speaking must not take over again when it ends
+    setState('capture', barge ? '■ Stopped. Listening… say the next thing, or nothing.' : undefined);
+    stopSpeech();
+    dbg(barge ? 'barge-in: speech stopped' : 'wake');
     await chime('wake');
-    listenForTurn(T.noSpeechAfterWake);
+    // "Hey Wardy, stop" (in any language) or just silence after a barge-in: back to sleep quietly
+    listenForTurn(barge ? 5000 : T.noSpeechAfterWake);
   }
 
   // ------------------------------------------------------------------ capture one turn
@@ -249,7 +265,8 @@
     dbg(`capture end: ${why} heard=${Math.round(c.heard)}ms samples=${c.samples.length}`);
     if (c.sr) { try { c.sr.stop(); } catch (e) {} await new Promise(r => setTimeout(r, 400)); }
     if (!why || !HF.on) return;
-    if (why === 'silence') { await chime('sleep'); goWake(); return; }
+    const wasFollowUp = HF.followUp; HF.followUp = false;
+    if (why === 'silence') { if (!wasFollowUp) await chime('sleep'); goWake(!wasFollowUp, wasFollowUp); return; }
     chime('done'); // "got it" before the transcription round-trip
     setState('thinking');
     let text = '', who = 'Doctor (hands-free)', detected = null;
@@ -273,6 +290,7 @@
     dbg('heard: ' + JSON.stringify(text));
     if (!text) { await chime('error'); goWake(); return; }
     if (/^(stop|turn off|switch off) (listening|hands[- ]?free)\W*$/i.test(text)) { stop(); toast('Hands-free off'); return; }
+    if (isStopWords(text)) { stopSpeech(); toast('Stopped'); goWake(false); return; } // "stop", "ruko", "ఆపు"…
     // "Bed C 14, pulse 104…" switches bed first, so a doctor can walk the ward without touching the phone
     const m = text.match(BED_RE);
     if (m) {
@@ -285,17 +303,36 @@
       }
     }
     setState('thinking');
+    const my = HF.turnSeq = (HF.turnSeq || 0) + 1;
     const r = await sendTurn(text, who, detected);
     await (S.speech || Promise.resolve());
     refresh();
-    // WardGuard waits for "Hey Wardy" again; the hint says how to answer if it asked something
-    goWake(true, !!(r && ['need_more', 'awaiting_confirm', 'rejected'].includes(r.status)));
+    if (my !== HF.turnSeq) return; // "Hey Wardy" cut this reply off: the new turn is already listening
+    // WardGuard asked something ("I still need the pulse", "Say confirm to save"): listen for the answer
+    // straight away, no "Hey Wardy" needed. Nothing said for 7 s: back to waiting for "Hey Wardy".
+    if (r && ['need_more', 'awaiting_confirm', 'rejected'].includes(r.status)) return followUp(my);
+    goWake(true, false);
+  }
+  async function followUp(my) {
+    if (!HF.on) return;
+    if (HF.model && HF.ctx) newRecognizer();
+    await new Promise(res => setTimeout(res, 350)); // let the speaker's tail die away before the mic counts
+    if (my !== HF.turnSeq || !HF.on) return;
+    setState('capture', 'Listening for your answer… just speak (no "Hey Wardy" needed).');
+    dbg('follow-up: listening without the wake word');
+    await chime('wake');
+    HF.followUp = true;
+    listenForTurn(T.followUp);
   }
   // sendTurn() starts the talkback; show "speaking" while it plays
   const origSendTurn = window.sendTurn;
   window.sendTurn = async function (...a) {
     const r = await origSendTurn(...a);
-    if (HF.on && HF.state === 'thinking') setState('speaking');
+    if (HF.on && HF.state === 'thinking') {
+      if (HF.model && HF.ctx) newRecognizer(); // fresh wake listener for barge-in while we speak
+      HF.sleepUntil = Date.now() + 400;        // skip the first moment of our own voice
+      setState('speaking');
+    }
     return r;
   };
 

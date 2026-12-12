@@ -2,7 +2,7 @@
 // - The wake-word engine and model (~47 MB) are cached after the first download (cache-first).
 // - The app shell (page, scripts, icons) is network-first with a cached fallback.
 // - API calls (/api/...) are never cached: patient data always comes live from the server.
-const SHELL = 'wardguard-shell-v3', VENDOR = 'wardguard-vendor-v1';
+const SHELL = 'wardguard-shell-v7', VENDOR = 'wardguard-vendor-v1';
 const SHELL_FILES = ['/', '/static/handsfree.js', '/manifest.webmanifest', '/static/icons/icon-192.png'];
 
 self.addEventListener('install', e => {

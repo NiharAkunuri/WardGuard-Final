@@ -1,7 +1,7 @@
 {
   "name": "WardGuard — bedside co-pilot",
   "short_name": "WardGuard",
-  "description": "Voice-first ward rounds: say \"Hey WardGuard\", speak the vitals, hear the read-back.",
+  "description": "Voice-first ward rounds: say \"Hey Wardy\", speak the vitals, hear the read-back.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

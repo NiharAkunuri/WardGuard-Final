@@ -105,6 +105,17 @@ class KeyRequest(BaseModel):
     api_key: str = Field(..., min_length=8, max_length=300)
 
 
+class WhatsAppConfig(BaseModel):
+    senior: Optional[str] = Field(None, max_length=30)
+    consultant: Optional[str] = Field(None, max_length=30)
+    twilio_sid: Optional[str] = Field(None, max_length=64)
+    twilio_token: Optional[str] = Field(None, max_length=128)
+    twilio_from: Optional[str] = Field(None, max_length=30)
+    meta_token: Optional[str] = Field(None, max_length=600)
+    meta_phone_id: Optional[str] = Field(None, max_length=30)
+    meta_template: Optional[str] = Field(None, max_length=100)
+
+
 class ModelRequest(BaseModel):
     model: str = Field(..., max_length=60)
 
@@ -124,3 +135,5 @@ class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2500)
     language: str = Field("en-IN", max_length=10)
     translate: bool = False
+    # phrases to keep in English when translating (a patient's operation, drugs, name): see voice.protect_terms
+    keep_terms: List[str] = Field(default_factory=list, max_length=60)

@@ -226,7 +226,7 @@ def test_clinical_terms_survive_translation_in_english_sounds():
 # Plain English the translator may translate. Everything else WardGuard can say must be a protected clinical term.
 PLAIN_ENGLISH = set("""and be bed c confirming correct did for heard higher hours i if in is log logged mean meant must need
 needed no not nothing physiologically please possible range recorded repeat risk say sent so still than the then this
-to was which will you""".split())
+to was which will you a also check tell me history or added removed record from""".split())
 
 
 def _every_talkback():
@@ -610,6 +610,77 @@ def test_briefing_target(text, want):
     assert e.briefing_target(text, "P-22") == want
 
 
+@pytest.mark.parametrize("text", [
+    "bed c-18 history", "Bed C 18 history", "c18 history", "history c 18", "history of bed number C18",
+    "C-18 ka history batao", "c 18 ki history bataiye", "tell me about C-18", "what about bed C 18?",
+    "what's going on with C-18", "brief me on c eighteen", "history of see 18", "bed see eighteen",
+    "C-18 summary please", "give me the background of C.18", "what to watch for in C-18", "C-18 handover",
+    "सी 18 की हिस्ट्री बताओ", "सी-१८ के बारे में बताओ", "సి 18 హిస్టరీ చెప్పు", "బెడ్ సి-18 గురించి చెప్పండి",
+    "C 18 charitra cheppu", "ಸಿ 18 ಹಿಸ್ಟರಿ ಹೇಳಿ", "சி 18 ஹிஸ்டரி சொல்லு",
+])
+def test_briefing_target_hears_every_way_of_asking(text):
+    assert e.briefing_target(text, "P-22") == "C-18"
+
+
+@pytest.mark.parametrize("text,want", [
+    ("history of bed p twenty two", "P-22"), ("brief me on c zero eight", "C-08"), ("Bed P 8", "P-08"),
+    ("I'll see 2 more patients", None), ("see 18", None),  # "see" is a bed letter only when a history is asked for
+])
+def test_briefing_target_bed_number_words(text, want):
+    assert e.briefing_target(text, "C-14") == want
+
+
+def test_history_of_an_unknown_bed_lists_the_beds(client):
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-14", "scenario_mode": "CASUALTY",
+                                              "transcript": "bed c-18 history"}).json()
+    assert r["status"] == "rejected" and "There is no Bed C-18" in r["talkback"]
+    assert "C-14" in r["talkback"] and "P-22" in r["talkback"]
+
+
+def test_briefing_by_voice_in_hindi_script_gives_history_and_watch_for(client):
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-14", "scenario_mode": "CASUALTY",
+                                              "transcript": "पी 22 की हिस्ट्री बताओ", "language": "hi-IN"}).json()
+    assert r["status"] == "briefing" and r["bed_id"] == "P-22"
+    assert "Day 2 after emergency laparotomy" in r["talkback"] and "anastomotic leak" in r["teaching_note"]
+    keep = r["keep_terms"]
+    assert "Kavita Devi" in keep and "anastomotic leak" in keep and "Sulfa" in keep
+    assert any("laparotomy" in k for k in keep)
+
+
+def test_briefing_translation_keeps_the_patient_terms_in_english(monkeypatch):
+    """A fake translator: Telugu-ish words around the tokens. Every kept term comes back exactly."""
+    import asyncio
+    from app import voice_service as v
+    sent = []
+
+    async def fake(text, target):
+        sent.append(text)
+        return {"status": "ok", "translated_text": "తెలుగు " + text, "model": "fake"}
+    monkeypatch.setattr(v, "translate", fake)
+    src = ("Bed P-22, Kavita Devi, 62 year old woman. Day 2 after emergency laparotomy with adhesiolysis and "
+           "small-bowel resection for adhesive small-bowel obstruction. Allergy: Sulfa. ") * 15
+    keep = ["Kavita Devi", "emergency laparotomy with adhesiolysis and small-bowel resection", "Sulfa"]
+    r = asyncio.run(v.translate_for_speech(src, "te-IN", keep))
+    assert r["status"] == "ok" and "fallback" not in r
+    assert len(sent) > 1 and all(len(x) <= 900 for x in sent)  # long briefings go in pieces
+    assert all("Kavita" not in x and "Sulfa" not in x for x in sent)  # the translator never sees them
+    out = r["translated_text"]
+    assert out.count("Kavita Devi") == 15 and out.count("Sulfa") == 15
+    assert out.count("emergency laparotomy with adhesiolysis and small-bowel resection") == 15
+
+
+def test_briefing_translation_that_loses_a_term_falls_back_to_english(monkeypatch):
+    import asyncio
+    from app import voice_service as v
+
+    async def lossy(text, target):
+        return {"status": "ok", "translated_text": re.sub(r"XQ1\b", "", text)}
+    import re
+    monkeypatch.setattr(v, "translate", lossy)
+    r = asyncio.run(v.translate_for_speech("Allergy: Sulfa.", "hi-IN", ["Sulfa"]))
+    assert r["fallback"] == "english" and r["language"] == "en-IN" and "Sulfa" in r["translated_text"]
+
+
 def test_post_op_briefing_has_the_operation_day_drains_and_a_watch_note(client):
     r = client.get("/api/beds/P-08/briefing").json()
     assert r["status"] == "briefing" and r["bed_id"] == "P-08"
@@ -642,7 +713,7 @@ def test_asking_for_history_records_nothing_and_can_switch_bed(client):
 
 def test_briefing_reminds_about_a_round_waiting_for_confirm(client):
     turn = lambda t: client.post("/api/rounds/turn", json={"bed_id": "P-19", "scenario_mode": "POST_OP", "transcript": t}).json()
-    r = turn("RR 14, sats 98 on room air, BP 124 by 80, pulse 78, temperature 36.9, alert, urine 420 ml in 6 hours")
+    r = turn("RR 14, sats 98 on room air, BP 124 by 80, pulse 78, temperature 36.9, alert, urine 420 ml in 6 hours, calves soft, no DVT risk factors")
     assert r["status"] == "awaiting_confirm"
     assert turn("brief me")["talkback"].endswith("say confirm to save it.")
     assert turn("confirm")["status"] == "confirmed"
@@ -669,3 +740,463 @@ def test_risk_colours_and_ages_are_spoken_as_words():
     assert "Risk red" in t and "amber escalation" in t and "67 year old man" in t
     masked, table = v.protect_terms("Risk RED. Say confirm to escalate and log to HIS.", "te-IN")
     assert "రెడ్" in table.values()
+
+
+# ------------------------------------------------------------- round-to-round trends
+
+def test_trend_direction_and_meaning():
+    h = [dict(pulse_rate=84, ng_output_ml=600, drain_output_ml=80, systolic_bp=130),
+         dict(pulse_rate=90, ng_output_ml=380, drain_output_ml=85, systolic_bp=150)]
+    tr = {t["key"]: t for t in e.trends(h, dict(pulse_rate=98, ng_output_ml=150, drain_output_ml=90, systolic_bp=120))}
+    assert tr["pulse_rate"]["verdict"] == "worse" and tr["pulse_rate"]["values"] == [84, 90, 98]
+    assert tr["ng_output_ml"]["verdict"] == "better" and tr["ng_output_ml"]["meaning"] == "gut function returning"
+    assert tr["drain_output_ml"]["verdict"] == "steady"  # +10 ml is under the 30 ml that counts
+    assert tr["systolic_bp"]["values"] == [150, 120] and tr["systolic_bp"]["verdict"] == "worse"  # zig-zag: last change only
+
+
+def test_rising_pulse_with_fever_after_an_anastomosis_is_a_red_flag():
+    bed = dict(POSTOP_BED, history={"procedure_key": "laparotomy_resection"})
+    h = [dict(NORMAL, pulse_rate=84, temperature_c=37.1, drain_output_ml=80),
+         dict(NORMAL, pulse_rate=92, temperature_c=37.4, drain_output_ml=90)]
+    a = e.assess(dict(NORMAL, pulse_rate=102, temperature_c=37.9, drain_output_ml=95), "POST_OP", bed, h)
+    assert any("anastomotic leak" in r for r in a.reasons) and a.risk == "AMBER"
+    assert "anastomotic leak" in a.teaching_pearl
+    assert not any("leak" in r for r in e.assess(dict(NORMAL, pulse_rate=102), "POST_OP", bed).reasons)  # no history, no trend
+
+
+def test_seeded_rounds_are_spoken_as_trends(client):
+    client.post("/api/demo/reset")
+    t = client.get("/api/beds/P-08/briefing").json()["talkback"]
+    assert "Over the last 3 rounds, getting better" in t and "NG output down from 600 to 380 to 150 ml" in t
+    t = client.get("/api/beds/P-22/briefing").json()["talkback"]
+    assert "getting worse: pulse up from 84 to 90 to 96" in t
+    assert client.get("/api/beds/P-22").json()["trends"]
+    s = e.DEMO_SCRIPTS["P-22"]
+    r = [_turn(client, "P-22", x, "POST_OP") for x in s["turns"][:2]][-1]
+    assert "Since the last round, getting worse: pulse up from 96 to 104" in r["talkback"]
+    assert "NG output up from 350 to 450 ml" in r["talkback"]
+    assert any("anastomotic leak" in x for x in r["assessment"]["reasons"])
+
+
+# ------------------------------------------------------------- sepsis screen and auto-escalation
+
+def test_fever_with_a_fast_pulse_is_possible_sepsis_even_when_news2_is_low():
+    # The mortality-meeting picture at hour 2: 103.3 F with pulse 110, normal breathing. NEWS2 4 alone stays GREEN.
+    f = dict(NORMAL, temperature_c=39.6, pulse_rate=110, systolic_bp=110)
+    a = e.assess(f, "POST_OP", POSTOP_BED)
+    assert a.news2 == 4 and a.sepsis_screen and not a.sepsis_alert and a.risk == "AMBER"
+    assert "Possible sepsis: fever 103.3 F with pulse 110" in a.reasons
+    assert "first antibiotic within 1 hour" in e.build_isbar(POSTOP_BED, f, a)["R"]
+    assert "Blood cultures x2" in a.pending_labs and "Aspirate before antibiotics" in a.teaching_pearl
+    assert "possible sepsis" in e.readback("P-22", f, a, "POST_OP")
+    assert not e.assess(dict(NORMAL, temperature_c=37.9, pulse_rate=110), "POST_OP", POSTOP_BED).sepsis_screen  # no fever
+    assert not e.assess(dict(NORMAL, temperature_c=39.0, pulse_rate=84), "POST_OP", POSTOP_BED).sepsis_screen  # pulse normal
+
+
+def test_an_unacknowledged_alert_goes_to_the_consultant(client):
+    from datetime import datetime, timedelta, timezone
+    client.post("/api/demo/reset")
+    s = e.DEMO_SCRIPTS["C-08"]
+    for t in s["turns"]:
+        r = _turn(client, "C-08", t, s["scenario"])
+    esc_id = r["escalation_id"]
+    x = client.get("/api/escalations?bed_id=C-08").json()[0]
+    assert x["severity"] == "AMBER" and x["level"] == "senior_resident" and x["escalates_at"]
+    now = datetime.now(timezone.utc)
+    assert db.escalate_overdue(now + timedelta(minutes=59)) == []
+    made = db.escalate_overdue(now + timedelta(minutes=61))
+    assert len(made) == 1
+    up = client.get("/api/escalations?bed_id=C-08").json()
+    assert up[0]["level"] == "consultant" and up[0]["severity"] == "RED" and "escalates_at" not in up[0]
+    assert up[0]["isbar_payload"]["S"].startswith("Not acknowledged by the senior resident in 60 minutes")
+    assert up[1]["escalation_id"] == esc_id and up[1]["escalated_to"] == made[0]
+    assert db.get_bed("C-08")["risk_level"] == "RED"
+    assert client.get("/api/audit").json()[0]["payload_json"]
+    assert db.escalate_overdue(now + timedelta(hours=5)) == []  # the consultant alert does not escalate again
+
+
+def test_an_acknowledged_alert_does_not_escalate(client):
+    from datetime import datetime, timedelta, timezone
+    client.post("/api/demo/reset")
+    s = e.DEMO_SCRIPTS["C-08"]
+    for t in s["turns"]:
+        r = _turn(client, "C-08", t, s["scenario"])
+    client.post(f"/api/escalations/{r['escalation_id']}/ack")
+    assert db.escalate_overdue(datetime.now(timezone.utc) + timedelta(hours=2)) == []
+
+
+def test_spoken_numbers_with_hundred_and_teens_parse_and_never_hang():
+    # Regression: the bed-number word table once shadowed the parser's, so "twelve" was not a number
+    # and "hundred and twelve" looped forever (the health check then restarted the server).
+    assert e.words_to_digits("heart rate one hundred and twelve") == "heart rate 112"
+    assert e.words_to_digits("hundred and twelve") == "112"
+    assert e.words_to_digits("BP ninety over sixty, sats ninety four") == "BP 90 over 60, sats 94"
+    r = e.parse_transcript("heart rate one hundred and twelve, BP ninety over sixty, temp thirty eight point nine")
+    assert r.fields["pulse_rate"] == 112
+    assert (r.fields["systolic_bp"], r.fields["diastolic_bp"]) == (90, 60)
+    assert r.fields["temperature_c"] == 38.9
+
+
+def test_spoken_fillers_do_not_hide_a_vital():
+    r = e.parse_transcript("um so pulse is uh 110 and then temp er 38")
+    assert r.fields["pulse_rate"] == 110
+    assert r.fields["temperature_c"] == 38.0
+
+
+@pytest.mark.parametrize("text,intent", [
+    ("who is sickest", "sickest"), ("who should I see first", "sickest"), ("ward summary", "sickest"),
+    ("sabse serious kaun hai", "sickest"), ("what are the alerts", "alerts"), ("any alerts", "alerts"),
+    ("what's pending", "pending"), ("who's left to see", "pending"), ("acknowledge P-22", "ack"),
+    ("hello", "help"), ("what can I say", "help"),
+])
+def test_ward_questions_are_recognised(text, intent):
+    assert e.ward_intent(text) == intent
+
+
+def test_ward_words_inside_a_clinical_turn_are_values_not_questions(client):
+    r = _turn(client, "C-14", "patient is alert, pulse 100")
+    assert r["status"] == "need_more" and r["fields"]["consciousness_acvpu"] == "A"
+
+
+def test_sickest_first_puts_a_new_red_bed_on_top_and_records_nothing(client):
+    full = "pulse 120, resp rate 28, sats 90 on room air, BP 95 over 60, temp 39, confused"
+    _turn(client, "C-08", full)
+    _turn(client, "C-08", "confirm")
+    before = client.get("/api/audit").json()
+    r = _turn(client, "C-14", "who should I see first")
+    assert r["status"] == "ward" and r["ward_rows"][0]["bed_id"] == "C-08" and r["ward_rows"][0]["risk"] == "RED"
+    assert r["talkback"].startswith("Sickest first. Bed C-08")
+    assert client.get("/api/audit").json() == before
+
+
+def test_alerts_and_acknowledge_by_voice(client):
+    _turn(client, "C-08", "pulse 120, resp rate 28, sats 90 on room air, BP 95 over 60, temp 39, confused")
+    _turn(client, "C-08", "confirm")
+    r = _turn(client, "C-14", "any alerts")
+    assert "1 open alert" in r["talkback"] and "Bed C-08, RED" in r["talkback"]
+    r = _turn(client, "C-14", "acknowledge C-03")
+    assert "no open alert" in r["talkback"] and not r.get("acknowledged")
+    r = _turn(client, "C-14", "acknowledge bed C-08")
+    assert r["acknowledged"] and "Acknowledged the RED alert for Bed C-08" in r["talkback"]
+    assert _turn(client, "C-14", "any alerts")["talkback"] == "No open alerts on the ward."
+
+
+def test_pending_lists_an_unfinished_round(client):
+    _turn(client, "C-14", "pulse 100")
+    r = _turn(client, "P-22", "what's pending", "POST_OP")
+    assert "Bed C-14: round started, still needs" in r["talkback"]
+
+
+def test_unrecognised_turn_says_what_can_be_said(client):
+    r = _turn(client, "C-14", "discharge this patient")
+    assert r["status"] == "no_fields" and "Who is sickest" in r["talkback"]
+
+
+def test_every_turn_carries_a_how_i_decided_trace(client):
+    r = _turn(client, "C-08", "pulse one hundred and twenty, resp rate 28, sats 90 on room air, BP 95 over 60, temp 39, confused")
+    steps = {s["step"]: s["detail"] for s in r["trace"]}
+    assert "120" in steps["Cleaned up"] and 'pulse 120 from "pulse 120"' in steps["Read by the rules"]
+    assert steps["Scores"].startswith("NEWS2 ") and "qSOFA 3" in steps["Scores"]
+    assert "Risk RED because" in steps and steps["Result"].startswith("Nothing saved yet")
+    assert steps["Claude"].startswith("not used")
+    r = _turn(client, "C-08", "pulse 400")
+    assert any(s["step"] == "Safety check failed" for s in r["trace"])
+    r = _turn(client, "C-08", "who is sickest")
+    assert any("ward question" in s["detail"] for s in r["trace"])
+
+
+# ------------------------------------------------------------- WhatsApp alerts
+
+from app import whatsapp_service as wa  # noqa: E402
+
+RED_ROUND = "pulse 120, resp rate 28, sats 90 on room air, BP 95 over 60, temp 39, confused"
+
+
+@pytest.fixture()
+def no_whatsapp_setup(monkeypatch):
+    for k in ("WHATSAPP_SENIOR", "WHATSAPP_CONSULTANT", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM",
+              "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "WHATSAPP_API_VERSION"):
+        monkeypatch.delenv(k, raising=False)
+    wa._runtime.clear()
+    wa._sent.clear()
+    yield
+    wa._runtime.clear()
+    wa._sent.clear()
+
+
+def test_number_cleaning():
+    assert wa.clean_number("98765 43210") == "919876543210"
+    assert wa.clean_number("+91 98765-43210") == "919876543210"
+    assert wa.clean_number("12") is None
+
+
+def test_red_confirm_writes_a_whatsapp_link_with_initials_only(client, no_whatsapp_setup):
+    client.post("/api/config/whatsapp", json={"senior": "98765 43210"})
+    _turn(client, "C-08", RED_ROUND)
+    r = _turn(client, "C-08", "confirm")
+    w = r["whatsapp"]
+    assert w["mode"] == "link" and w["to_role"] == "senior resident" and w["to"] == "+91 ••••• 3210"
+    assert w["link"].startswith("https://wa.me/919876543210?text=")
+    assert "*WardGuard RED alert* · Bed C-08" in w["text"] and "S.G." in w["text"] and "Suresh Gowda" not in w["text"]
+    assert "ready: tap Send on WhatsApp" in r["talkback"]
+
+
+def test_green_confirm_sends_nothing(client, no_whatsapp_setup):
+    _turn(client, "C-03", "pulse 80, resp rate 16, sats 98 on room air, BP 120 over 80, temp 98.6, alert")
+    assert "whatsapp" not in _turn(client, "C-03", "confirm")
+
+
+def test_twilio_send_and_failure_fall_back_to_the_link(client, no_whatsapp_setup, monkeypatch):
+    calls = []
+
+    class Resp:
+        def __init__(self, code, body):
+            self.status_code, self._b, self.headers = code, body, {"content-type": "application/json"}
+
+        def json(self):
+            return self._b
+
+    def fake_post(url, auth, timeout, data):
+        calls.append(data)
+        return Resp(201, {"sid": "SM1"}) if len(calls) == 1 else Resp(400, {"message": "not in sandbox"})
+
+    monkeypatch.setattr(wa.httpx, "post", fake_post)
+    client.post("/api/config/whatsapp", json={"senior": "+919876543210", "twilio_sid": "AC123",
+                                              "twilio_token": "tok", "twilio_from": "+14155238886"})
+    assert client.get("/api/config/status").json()["whatsapp_mode"] == "twilio"
+    _turn(client, "C-08", RED_ROUND)
+    r = _turn(client, "C-08", "confirm")
+    assert r["whatsapp"]["result"]["status"] == "sending" and "Sending the WhatsApp alert" in r["talkback"]
+    eid = r["escalation_id"]
+    w = client.post(f"/api/escalations/{eid}/whatsapp").json()  # sent again by hand: this one fails
+    import time
+    for _ in range(50):
+        if len(calls) >= 2:
+            break
+        time.sleep(0.05)
+    assert calls[0]["To"] == "whatsapp:+919876543210" and calls[0]["From"] == "whatsapp:+14155238886"
+    assert calls[0]["Body"].startswith("🔴 *WardGuard RED alert*")
+    assert w["result"]["status"] in ("sent", "failed") and w["link"].startswith("https://wa.me/")
+    for _ in range(50):  # the background send logs to the audit trail just after it posts
+        events = [a for a in client.get("/api/audit").json() if "WHATSAPP_ALERT" in a["payload_json"]]
+        if len(events) >= 2:
+            break
+        time.sleep(0.05)
+    assert len(events) == 2
+
+
+def test_whatsapp_by_voice(client, no_whatsapp_setup):
+    assert _turn(client, "C-14", "send it on whatsapp")["talkback"].startswith("Bed C-14 has no alert to send")
+    _turn(client, "C-08", RED_ROUND)
+    _turn(client, "C-08", "confirm")
+    r = _turn(client, "C-14", "WhatsApp the alert for C-08")
+    assert r["ward_intent"] == "whatsapp" and "about Bed C-08 is ready" in r["talkback"] and r["whatsapp"]["text"]
+
+
+def test_a_round_with_i_will_see_him_still_records_the_values(client):
+    r = _turn(client, "C-14", "pulse 100, patient alert, I'll see him")
+    assert r["status"] == "need_more" and r["fields"]["pulse_rate"] == 100
+
+
+class _MetaResp:
+    def __init__(self, code, body):
+        self.status_code, self._b, self.headers = code, body, {"content-type": "application/json"}
+
+    def json(self):
+        return self._b
+
+
+def _red_alert(client):
+    _turn(client, "C-08", RED_ROUND)
+    return _turn(client, "C-08", "confirm")["escalation_id"]
+
+
+def test_whatsapp_cloud_api_sends_the_isbar_text(client, no_whatsapp_setup, monkeypatch):
+    calls = []
+    monkeypatch.setattr(wa.httpx, "post", lambda url, timeout, headers, json: calls.append((url, headers, json))
+                        or _MetaResp(200, {"messages": [{"id": "wamid.1"}]}))
+    r = client.post("/api/config/whatsapp", json={"senior": "98765 43210", "meta_token": "EAAtest", "meta_phone_id": "1234567890"})
+    assert r.json()["whatsapp_mode"] == "meta"
+    eid = _red_alert(client)
+    w = client.post(f"/api/escalations/{eid}/whatsapp").json()
+    url, headers, body = calls[-1]
+    assert url == "https://graph.facebook.com/v25.0/1234567890/messages" and headers["Authorization"] == "Bearer EAAtest"
+    assert body["to"] == "919876543210" and body["type"] == "text" and "WardGuard RED alert" in body["text"]["body"]
+    assert "Suresh Gowda" not in body["text"]["body"]
+    assert w["result"]["status"] == "sent" and w["result"]["message_id"] == "wamid.1"
+
+
+def test_whatsapp_cloud_api_outside_24h_uses_the_template_or_says_why(client, no_whatsapp_setup, monkeypatch):
+    calls = []
+
+    def post(url, timeout, headers, json):
+        calls.append(json)
+        if json["type"] == "text":
+            return _MetaResp(400, {"error": {"code": 131047, "message": "Re-engagement message"}})
+        return _MetaResp(200, {"messages": [{"id": "wamid.2"}]})
+
+    monkeypatch.setattr(wa.httpx, "post", post)
+    client.post("/api/config/whatsapp", json={"senior": "+919876543210", "meta_token": "EAAtest", "meta_phone_id": "1234567890"})
+    eid = _red_alert(client)
+    w = client.post(f"/api/escalations/{eid}/whatsapp").json()
+    assert w["result"]["status"] == "failed" and "has not messaged the WardGuard number" in w["result"]["detail"]
+    client.post("/api/config/whatsapp", json={"meta_template": "wardguard_alert"})
+    w = client.post(f"/api/escalations/{eid}/whatsapp").json()
+    tpl = calls[-1]["template"]
+    assert w["result"]["status"] == "sent" and tpl["name"] == "wardguard_alert"
+    assert [p["text"] for p in tpl["components"][0]["parameters"]][:2] == ["Bed C-08", "RED"]
+
+
+def test_whatsapp_phone_number_id_is_checked(client, no_whatsapp_setup):
+    r = client.post("/api/config/whatsapp", json={"meta_phone_id": "+91 98765 43210"})
+    assert r.status_code == 422
+
+
+def test_read_back_never_reports_an_unchanged_value_as_a_trend(client):
+    r = _turn(client, "P-08", "BP 124 by 78, pulse 88, resp rate 18, sats 96 on room air, temp 99, alert, "
+                              "urine output 300 ml in 6 hours, drain output 80 ml", "POST_OP")
+    assert "from 80 to 80" not in r["talkback"]
+    r = _turn(client, "P-19", "BP 118 by 76, pulse 84, resp rate 16, sats 98 on room air, temp 98.8, alert, "
+                              "urine output 420 ml in 6 hours", "POST_OP")
+    assert "from 420 to 420" not in r["talkback"]
+
+
+# ---------------------------------------------------------------- drug safety, handover, WhatsApp replies
+
+def test_drug_check_rules_out_the_recorded_allergy_and_its_class():
+    c = e.drug_check(["amoxicillin", "ceftriaxone", "paracetamol"], "Penicillin")
+    assert [x["level"] for x in c] == ["STOP", "CAUTION", "OK"]
+    assert e.drug_check(["co-trimoxazole"], "Sulfa")[0]["level"] == "STOP"
+    assert e.drug_check(["amoxicillin"], "None")[0]["level"] == "OK"
+    assert e.drug_check(["diclofenac"], "None", aki=True)[0]["level"] == "CAUTION"
+
+
+def test_find_drugs_reads_brand_and_generic_names_once():
+    assert e.find_drugs("start Augmentin and amoxicillin, then augmentin again") == ["augmentin", "amoxicillin"]
+    assert e.find_drugs("pulse 110, BP 120 by 80") == []
+
+
+def test_spoken_drug_order_is_checked_and_never_recorded(client):
+    r = _turn(client, "C-14", "Can I give amoxicillin 500 mg?")
+    assert r["status"] == "ward" and r["ward_intent"] == "drug"
+    assert r["talkback"].startswith("Stop. Do not give amoxicillin")
+    r = _turn(client, "C-14", "pulse 110, start amoxicillin")  # in the middle of a round: the round goes on
+    assert r["status"] == "need_more" and r["talkback"].startswith("Stop. Do not give amoxicillin")
+    r = _turn(client, "C-14", "allergies of P-22")
+    assert r["ward_intent"] == "allergy" and "sulfa" in r["talkback"].lower()
+
+
+def test_handover_puts_the_sick_beds_first(client):
+    r = _turn(client, "C-03", "Hey Wardy, handover")
+    assert r["ward_intent"] == "handover"
+    talk = r["talkback"]
+    assert talk.startswith("Handover for 7 beds.") and "Stable, GREEN" in talk
+    assert talk.index("AMBER") < talk.index("Stable, GREEN")
+
+
+def _hook(client, sender, body):
+    return client.post("/api/whatsapp/webhook", json={"entry": [{"changes": [{"value": {"messages": [
+        {"from": sender, "type": "text", "text": {"body": body}}]}}]}]}).json()["handled"][0]
+
+
+def test_whatsapp_reply_ack_acknowledges_only_from_the_on_call_number(client):
+    client.post("/api/config/whatsapp", json={"senior": "+91 98000 00001"})
+    try:
+        _turn(client, "C-14", "BP 92 by 60, pulse 118, temp 102, resp rate 22, sats 96 on room air, alert, pet mein guarding hai")
+        assert _turn(client, "C-14", "confirm")["status"] == "confirmed"
+        assert _hook(client, "919999999999", "ack C-14")["result"].startswith("ignored")
+        assert _hook(client, "919800000001", "hello")["result"] == "not an acknowledgement"
+        assert _hook(client, "919800000001", "ACK C-14")["result"] == "acknowledged"
+        assert _hook(client, "919800000001", "ack")["result"] == "no open alert"
+    finally:
+        client.post("/api/config/whatsapp", json={"senior": ""})
+
+
+def test_whatsapp_webhook_verification():
+    from app import whatsapp_service as wa
+    import os
+    os.environ["WHATSAPP_VERIFY_TOKEN"] = "t0k"
+    try:
+        assert wa.verify_webhook("subscribe", "t0k") and not wa.verify_webhook("subscribe", "x")
+    finally:
+        del os.environ["WHATSAPP_VERIFY_TOKEN"]
+    assert wa.parse_reply("Ack c 14") == {"ack": True, "bed": "C-14"}
+
+
+
+# ---------------------------------------------------------------- calves on every post-op round
+
+@pytest.mark.parametrize("said,expected", [
+    ("no calf swelling", False), ("calves soft and non tender", False), ("both calves normal", False),
+    ("non-tender calves", False), ("no DVT signs", False), ("pindli normal hai", False), ("calves not tender", False),
+    ("left calf tender", True), ("left calf swollen", True), ("calf 4 cm bigger", True), ("pitting oedema", True),
+    ("pulse 110", None), ("stop the IV fluids", None)])
+def test_calf_examination_is_read_normal_or_abnormal(said, expected):
+    assert e.parse_transcript(said, "POST_OP").fields.get("dvt_signs") is expected
+
+
+def test_post_op_round_asks_for_the_calves_and_then_the_wells_findings(client):
+    t = lambda x: _turn(client, "P-08", x, "POST_OP")
+    r = t("pulse 112, BP 118 by 76, resp rate 20, sats 96 on room air, alert, temp 99, urine output 150 ml in 6 hours")
+    assert r["status"] == "need_more" and r["talkback"].endswith("I still need a calf check.")
+    r = t("left calf swollen")  # an abnormal calf: the Wells leg findings are now required
+    assert r["status"] == "need_more"
+    assert r["talkback"] == "Bed P-08: for Wells DVT, I still need calf circumference difference, pitting oedema and deep-vein tenderness."
+    assert t("confirm")["status"] == "need_more"  # cannot be confirmed on a partial Wells score
+    r = t("calf 4 cm bigger, pitting oedema")
+    assert r["status"] == "need_more" and r["talkback"].endswith("I still need deep-vein tenderness.")
+    r = t("no deep vein tenderness")
+    assert r["status"] == "awaiting_confirm" and r["assessment"]["wells_dvt_risk"] == "HIGH"  # surgery, cancer on record, 4 cm, pitting
+    assert _turn(client, "C-14", "pulse 90, BP 120 by 80, resp rate 16, sats 98 on room air, alert, temp 98.6")["status"] == "awaiting_confirm"  # casualty: no calf check
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("no deep vein tenderness", {"wells_deep_vein_tenderness": False}),
+    ("calf not tender", {"wells_deep_vein_tenderness": False}),
+    ("no calf difference", {"calf_diff_cm": 0.0, "dvt_signs": None}),
+    ("calves equal", {"calf_diff_cm": 0.0, "dvt_signs": False}),
+    ("calves swollen", {"dvt_signs": True}),
+    ("no DVT risk factors", {"wells_active_cancer": False, "wells_previous_dvt": False,
+                             "wells_paralysis_or_cast": False, "wells_bedridden": False}),
+])
+def test_wells_answers_are_read(text, expect):
+    got = e.parse_transcript(text, "POST_OP").fields
+    assert {k: got.get(k) for k in expect} == expect
+    if "wells_bedridden" in expect:
+        assert "dvt_signs" not in got  # history, not a calf examination
+
+
+def test_first_post_op_round_asks_for_dvt_history_once(client):
+    t = lambda x: _turn(client, "P-19", x, "POST_OP")
+    r = t("RR 14, sats 98 on room air, BP 124 by 80, pulse 78, temp 98.6, alert, urine 420 ml in 6 hours, calves soft")
+    assert r["status"] == "need_more"
+    assert r["talkback"].endswith("I still need DVT history: previous DVT, active cancer, paralysis or plaster, or bedridden.")
+    r = t("previous DVT, nothing else")
+    assert r["status"] == "awaiting_confirm"
+    r = t("confirm")
+    assert r["status"] == "confirmed" and r["talkback"].endswith("Added to the record: previous DVT.")
+    bed = client.get("/api/beds/P-19").json()["bed"]
+    assert bed["vte_history"] == ["wells_previous_dvt"] and bed["vte_reviewed"] == 1
+    r = t("RR 14, sats 98 on room air, BP 124 by 80, pulse 78, temp 98.6, alert, urine 420 ml in 6 hours, calves soft")
+    assert r["status"] == "awaiting_confirm"  # asked once only
+    assert "Previous DVT (record)" in r["assessment"]["wells_breakdown"]
+    t("cancel")
+
+
+def test_casualty_leg_signs_ask_for_dvt_history_when_none_is_known(client):
+    r = _turn(client, "C-03", "pulse 90, BP 120 by 80, resp rate 16, sats 98 on room air, alert, temp 98.6, "
+                              "left calf 3 cm bigger, pitting oedema, tender along the deep veins")
+    assert r["status"] == "need_more" and r["talkback"].endswith("I still need DVT history: previous DVT, active cancer, paralysis or plaster, or bedridden.")
+    r = _turn(client, "C-03", "no risk factors")
+    assert r["status"] == "awaiting_confirm"
+    _turn(client, "C-03", "cancel")
+
+
+def test_history_said_in_a_round_goes_on_the_record(client):
+    t = lambda x: _turn(client, "P-15", x, "POST_OP")
+    t("BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air, temp 98.4, alert, urine output 400 ml in 6 hours, "
+      "calves soft, no previous DVT, on chemo")
+    r = t("confirm")
+    assert r["status"] == "confirmed"
+    assert "Added to the record: active cancer." in r["talkback"] and "Removed from the record: previous DVT." in r["talkback"]
+    assert client.get("/api/beds/P-15").json()["bed"]["vte_history"] == ["wells_active_cancer"]

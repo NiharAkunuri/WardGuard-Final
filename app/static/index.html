@@ -106,6 +106,11 @@ button{font:inherit}
 .msg.ai{background:var(--accent-soft)}
 .msg.bad{background:var(--red-soft);color:var(--red)}
 .msg.ok{background:var(--green-soft);color:var(--green)}
+.trace{margin-top:6px;font-size:12px}.trace summary{cursor:pointer;color:var(--accent);font-weight:600}.trace ol{margin:4px 0 0;padding-left:18px}.trace li{margin:2px 0}
+.wardt{border-collapse:collapse;margin-top:6px;width:100%;font-size:13px}.wardt td{padding:4px 6px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top}.wardt tr{cursor:pointer}.wardt tr:hover{background:rgba(15,111,214,.06)}
+.wabox{margin-top:8px}.wa summary{cursor:pointer;font-size:12.5px;font-weight:600}.wai{background:#25d366;color:#fff;border-radius:4px;padding:1px 5px;font-size:11px;margin-right:4px}
+.wabubble{background:#dcf8c6;color:#111;border-radius:8px 8px 8px 0;padding:8px 10px;margin:6px 0;white-space:pre-wrap;font-size:12.5px;line-height:1.4;max-width:420px}
+.warow{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.btn.wa{background:#25d366;color:#fff;text-decoration:none;display:inline-block}.wast.sent{color:var(--green)}.wast.failed{color:var(--red)}
 .msg small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
 .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .scores{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
@@ -113,6 +118,14 @@ button{font:inherit}
 .sc{border-radius:10px;padding:8px 4px;text-align:center;background:var(--chip)}
 .sc .l{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .sc .v{font-size:22px;font-weight:800}
+.trend{margin-top:8px;font-size:13px}
+.trend .th{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.trend table{width:100%;border-collapse:collapse}
+.trend td{padding:3px 4px;border-top:1px solid var(--line,#e3e6ee)}
+.trend td.n{font-weight:600;white-space:nowrap}
+.trend td.v{font-variant-numeric:tabular-nums}
+.trend td.d{font-weight:700;white-space:nowrap;text-align:right}
+.trend .worse td.d{color:var(--red)} .trend .better td.d{color:var(--green)} .trend .steady td.d{color:var(--muted)}
 .sc.RED{background:var(--red-soft);color:var(--red)} .sc.AMBER{background:var(--amber-soft);color:var(--amber)} .sc.GREEN{background:var(--green-soft);color:var(--green)}
 .bd{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 .bd span{font-size:11.5px;background:var(--chip);border-radius:6px;padding:2px 7px}
@@ -139,8 +152,8 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 @keyframes fr{from{background:var(--amber-soft)}to{background:transparent}}
 .empty{color:var(--muted);font-size:13px}
 .hidden{display:none!important}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:9}
-.modal .card{max-width:460px;width:100%}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:24px 16px;z-index:9}
+.modal .card{max-width:460px;width:100%;margin:0 auto;box-sizing:border-box}
 .modal input{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:8px 0}
 .hfrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 12px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--chip)}
 .hfbtn{border:1px solid var(--accent);background:var(--panel);color:var(--accent);border-radius:999px;padding:7px 14px;font-weight:700;font-size:13.5px;cursor:pointer}
@@ -162,7 +175,25 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 .hx .src{margin:-4px 10px 10px;font-size:12px;color:var(--muted)}
 .modal select{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
 .modal h4{margin:14px 0 2px;font-size:14px}
-.modal .card.wide{max-width:760px;max-height:88vh;overflow:auto}
+.modal .card.wide{max-width:760px}
+.fx{text-align:left}
+.fx h4{margin:16px 0 6px;text-align:left}
+.fx th,.fx td{text-transform:none;letter-spacing:0;font-size:12.5px;white-space:normal;border-bottom:0}
+.fx table{border-collapse:separate;border-spacing:3px;width:100%;font-size:12.5px}
+.fx th{font-weight:700;text-align:center;color:var(--muted);padding:2px 4px}
+.fx td{background:var(--chip);border-radius:5px;padding:4px 6px;text-align:center;vertical-align:top}
+.fx td.l,.fx th.l{text-align:left}
+.fx td.l{font-weight:600}
+.fx .s3{background:var(--red-soft);color:var(--red);font-weight:700}
+.fx .s2{background:var(--amber-soft);color:var(--amber);font-weight:700}
+.fx .s1{background:var(--amber-soft);color:var(--amber)}
+.fx .s0{background:var(--green-soft);color:var(--green);font-weight:700}
+.fx .x{background:transparent}
+.fx .must{color:var(--red);font-weight:700}
+.fx .opt{color:var(--muted)}
+.fx .tw{overflow-x:auto}
+.fx p,.fx li{font-size:13px;margin:4px 0}
+.fx ul{margin:4px 0;padding-left:20px}
 .notes .n{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:8px 0;font-size:13.5px}
 .notes .n small{color:var(--muted)}
 .notes .n .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
@@ -179,6 +210,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
   </select>
   <span class="status" id="status">Checking voice engine…</span>
   <span class="status" id="claudeStatus" title="Claude helpers: open Settings">Claude: checking…</span>
+  <button id="scoresBtn" title="How every score is worked out, and what each round needs">ƒ Scores</button>
   <button id="settingsBtn">⚙ Settings</button>
   <a class="tb" href="/dashboard" target="_blank" rel="noopener">▦ DB Dashboard</a>
   <a class="tb" href="/docs" target="_blank" rel="noopener">API</a>
@@ -229,6 +261,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
         <div class="scores" id="scores"></div>
         <div class="bd" id="breakdown"></div>
         <div class="riskbar NONE" id="risk">Awaiting round</div>
+        <div class="trend hidden" id="trend"></div>
         <div class="pearl hidden" id="pearl"></div>
       </div>
       <div class="isbar hidden" id="isbar"></div>
@@ -254,7 +287,85 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
   <select id="cModel" aria-label="Claude model"></select>
   <div class="hint" id="cKeyState" style="margin-top:6px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="cClear">Remove Claude key</button><button class="btn ghost" id="notesBtn">📚 Teaching notes</button><button class="btn ghost" id="sentBtn">Sent to Claude log</button><button class="btn" id="cSave">Save Claude key</button></div>
+  <h4>WhatsApp alerts</h4>
+  <p class="hint" style="margin:0">Every AMBER or RED alert is written as a WhatsApp message (ISBAR, initials only, never the full name). With no API set up, one tap on <b>Send on WhatsApp</b> opens it addressed to the on-call number. Add the WhatsApp Cloud API (or Twilio) and it goes out by itself the moment the round is confirmed, and to the consultant if nobody acknowledges. Kept in server memory only.</p>
+  <input id="waSenior" placeholder="Senior resident WhatsApp number, e.g. +91 98765 43210" autocomplete="off">
+  <input id="waConsultant" placeholder="Consultant WhatsApp number" autocomplete="off">
+  <details open><summary class="hint" style="cursor:pointer"><b>WhatsApp API key</b> (Meta Cloud API: sends without a tap)</summary>
+  <p class="hint" style="margin:4px 0">From developers.facebook.com → your app → WhatsApp → API Setup. Free text reaches a doctor who messaged the WardGuard number in the last 24 hours; otherwise the approved template is sent.</p>
+  <input id="waMetaToken" type="password" placeholder="WhatsApp API access token (from API Setup)" autocomplete="off"><input id="waMetaId" placeholder="Phone number ID (the long number on API Setup)" autocomplete="off"><input id="waMetaTpl" placeholder="Template for outside 24 h (optional), e.g. hello_world" autocomplete="off"></details>
+  <details><summary class="hint" style="cursor:pointer">Twilio (alternative: sends without a tap)</summary>
+  <input id="waSid" placeholder="Twilio Account SID" autocomplete="off"><input id="waToken" type="password" placeholder="Twilio Auth Token" autocomplete="off"><input id="waFrom" placeholder="Twilio WhatsApp sender, e.g. +1 415 523 8886" autocomplete="off"></details>
+  <div class="hint" id="waState" style="margin-top:6px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" id="waSave">Save WhatsApp</button></div>
   <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn ghost" id="mClose">Close</button></div>
+</div></div>
+
+<div class="modal hidden" id="scoresModal"><div class="card wide fx">
+  <h3 style="margin-top:0">ƒ How WardGuard scores a round</h3>
+  <p class="hint" style="margin:0">Fixed rules: the same readings always give the same scores and the same colour. Claude never sets a score.</p>
+
+  <h4>NEWS2 (Royal College of Physicians, SpO2 scale 1): points per reading, total 0–20</h4>
+  <div class="tw"><table>
+  <tr><th class="l">Reading</th><th>3</th><th>2</th><th>1</th><th>0</th><th>1</th><th>2</th><th>3</th></tr>
+  <tr><td class="l">Resp rate /min</td><td class="s3">≤ 8</td><td class="x"></td><td class="s1">9–11</td><td class="s0">12–20</td><td class="x"></td><td class="s2">21–24</td><td class="s3">≥ 25</td></tr>
+  <tr><td class="l">SpO2 %</td><td class="s3">≤ 91</td><td class="s2">92–93</td><td class="s1">94–95</td><td class="s0">≥ 96</td><td class="x"></td><td class="x"></td><td class="x"></td></tr>
+  <tr><td class="l">Air or oxygen</td><td class="x"></td><td class="s2">Oxygen</td><td class="x"></td><td class="s0">Room air</td><td class="x"></td><td class="x"></td><td class="x"></td></tr>
+  <tr><td class="l">Systolic BP</td><td class="s3">≤ 90</td><td class="s2">91–100</td><td class="s1">101–110</td><td class="s0">111–219</td><td class="x"></td><td class="x"></td><td class="s3">≥ 220</td></tr>
+  <tr><td class="l">Pulse /min</td><td class="s3">≤ 40</td><td class="x"></td><td class="s1">41–50</td><td class="s0">51–90</td><td class="s1">91–110</td><td class="s2">111–130</td><td class="s3">≥ 131</td></tr>
+  <tr><td class="l">Consciousness</td><td class="x"></td><td class="x"></td><td class="x"></td><td class="s0">Alert</td><td class="x"></td><td class="x"></td><td class="s3">C · V · P · U</td></tr>
+  <tr><td class="l">Temp °C (°F)</td><td class="s3">≤ 35.0 (95)</td><td class="x"></td><td class="s1">35.1–36.0</td><td class="s0">36.1–38.0 (≤ 100.4)</td><td class="s1">38.1–39.0 (≤ 102.2)</td><td class="s2">≥ 39.1</td><td class="x"></td></tr>
+  </table></div>
+  <p>Example C-14: RR 22 (2) + SpO2 96 (0) + air (0) + BP 92 (2) + pulse 118 (2) + alert (0) + 102 °F (1) = <b>NEWS2 7 → RED</b>.</p>
+
+  <h4>Risk colour: the first rule that fits</h4>
+  <ul>
+  <li><b style="color:var(--red)">RED</b> (senior within 30 min): NEWS2 ≥ 7 · NEWS2 ≥ 5 with acute abdomen, cold clammy skin or oliguria · 2 or more red flags</li>
+  <li><b style="color:var(--amber)">AMBER</b> (senior within 60 min): NEWS2 5–6 · any single reading scoring 3 · 1 red flag · qSOFA ≥ 2 or a positive sepsis screen lifts GREEN to AMBER</li>
+  <li><b style="color:var(--green)">GREEN</b>: none of the above; logged, no alert</li>
+  <li>Not acknowledged in time: the alert goes up to the consultant as RED, on WhatsApp too.</li>
+  </ul>
+
+  <h4>Sepsis, kidneys and red flags</h4>
+  <ul>
+  <li><b>qSOFA</b> (0–3, alert at ≥ 2): RR ≥ 22 +1 · systolic ≤ 100 +1 · not alert or GCS &lt; 15 +1</li>
+  <li><b>Sepsis screen</b> (NICE NG51 signs): temp ≥ 38.3 °C (100.9 °F) or &lt; 36 °C, with pulse &gt; 90 or RR &gt; 20</li>
+  <li><b>AKI flag</b>: urine &lt; 200 ml in 6 hours (about 0.5 ml/kg/h at 70 kg)</li>
+  <li><b>Red flags</b>: AKI · drain ≥ 200 ml · NG ≥ 400 ml · dehydrated or overhydrated · Wells DVT HIGH · post-op pulse rising over 3 rounds with temperature or drain rising</li>
+  <li><b>Trends</b> count only past: pulse 10 · temp 0.5 °C · RR 3 · SpO2 2 · systolic 15 · urine 50 ml · drain 30 ml · NG 50 ml</li>
+  </ul>
+
+  <h4>Wells DVT (Wells et al., NEJM 2003): ≤ 0 LOW · 1–2 MODERATE · ≥ 3 HIGH</h4>
+  <div class="tw"><table>
+  <tr><th class="l">Criterion</th><th>Points</th><th class="l">Where it comes from</th></tr>
+  <tr><td class="l">Surgery &lt; 12 weeks or bedridden ≥ 3 days</td><td>+1</td><td class="l">Automatic on post-op beds</td></tr>
+  <tr><td class="l">Active cancer · paralysis or plaster · previous DVT</td><td>+1 each</td><td class="l">Patient record (asked once, on the first post-op round), or said in the round</td></tr>
+  <tr><td class="l">Calf ≥ 3 cm bigger (10 cm below the tibial tuberosity)</td><td>+1</td><td class="l">Asked when a calf is swollen or tender</td></tr>
+  <tr><td class="l">Deep-vein tenderness · pitting oedema</td><td>+1 each</td><td class="l">Asked when a calf is swollen or tender</td></tr>
+  <tr><td class="l">Entire leg swollen · collateral superficial veins</td><td>+1 each</td><td class="l">Said in the round</td></tr>
+  <tr><td class="l">Other diagnosis at least as likely</td><td>−2</td><td class="l">Said in the round</td></tr>
+  </table></div>
+  <p>P-22: surgery 1 + calf 4 cm 1 + deep-vein tenderness 1 + pitting oedema 1 = <b>4 → HIGH</b> (Doppler and D-dimer).</p>
+
+  <h4>What a round needs</h4>
+  <div class="tw"><table>
+  <tr><th class="l">Reading</th><th class="l">Say it like</th><th class="l">Accepted</th><th>Casualty</th><th>Post-op</th></tr>
+  <tr><td class="l">Resp rate</td><td class="l">"resp rate 22"</td><td class="l">4–60</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">SpO2 + air/oxygen</td><td class="l">"sats 96 on room air"</td><td class="l">50–100 %</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Blood pressure</td><td class="l">"BP 92 by 60"</td><td class="l">40–260 / 20–180</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Pulse</td><td class="l">"pulse 118"</td><td class="l">25–240</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Consciousness</td><td class="l">"alert", "confused"</td><td class="l">A · C · V · P · U</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Temperature</td><td class="l">"temp 102", "38.5 C"</td><td class="l">30–44 °C · 86–111 °F</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Urine, 6 hours</td><td class="l">"urine 150 ml in 6 hours"</td><td class="l">0–5000 ml</td><td class="opt">optional</td><td class="must">MUST</td></tr>
+  <tr><td class="l">Calf check</td><td class="l">"calves soft", "left calf swollen"</td><td class="l">Normal · swollen or tender</td><td class="opt">optional</td><td class="must">MUST</td></tr>
+  <tr><td class="l">If a calf is abnormal: calf difference, pitting oedema, deep-vein tenderness</td><td class="l">"4 cm bigger", "no pitting", "no deep vein tenderness"</td><td class="l">0–15 cm · yes/no</td><td class="must">MUST</td><td class="must">MUST</td></tr>
+  <tr><td class="l">DVT history (first round only)</td><td class="l">"previous DVT", "on chemo", "no risk factors"</td><td class="l">Yes/no; saved to the record</td><td class="opt">if leg signs</td><td class="must">MUST</td></tr>
+  <tr><td class="l">GCS</td><td class="l">"GCS 14"</td><td class="l">3–15</td><td class="opt">optional</td><td class="opt">optional</td></tr>
+  <tr><td class="l">Skin · abdomen · hydration</td><td class="l">"cold and clammy", "guarding", "dehydrated"</td><td class="l">Listed findings</td><td class="opt">optional</td><td class="opt">optional</td></tr>
+  <tr><td class="l">Drain · NG output</td><td class="l">"drain 250 ml", "NG 450 ml"</td><td class="l">0–5000 ml</td><td class="opt">optional</td><td class="opt">optional</td></tr>
+  </table></div>
+  <p class="hint">Out-of-range values are refused and asked again. Nothing is saved until you say "confirm".</p>
+  <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn ghost" id="scoresClose">Close</button></div>
 </div></div>
 
 <div class="modal hidden" id="notesModal"><div class="card wide notes">
@@ -302,6 +413,7 @@ async function loadConfig(){
   const c=$('claudeStatus');
   c.className='status'+(S.config.claude_configured?' ok':'');
   c.textContent=S.config.claude_configured?`Claude: ${S.config.claude_model_name} on`:'Claude: key not set';
+  $('waState').textContent=`Mode: ${({meta:'WhatsApp API, sends automatically'+(S.config.whatsapp_template?` (template ${S.config.whatsapp_template} outside 24 h)`:''),twilio:'Twilio, sends automatically'})[S.config.whatsapp_mode]||'link, one tap to send'}. Senior: ${S.config.whatsapp_senior||'not set'}. Consultant: ${S.config.whatsapp_consultant||'not set'}.`;
   $('cKeyState').textContent=S.config.claude_configured?`Claude key active (source: ${S.config.claude_key_source}). Model: ${S.config.claude_model_name}.`:'Claude key not set. The app runs on the rules alone.';
   $('cModel').innerHTML=Object.entries(S.config.claude_models||{}).map(([id,n])=>`<option value="${id}"${id===S.config.claude_model?' selected':''}>${esc(n)}${id==='claude-haiku-5-5'?' (default, fastest)':''}</option>`).join('');
 }
@@ -327,6 +439,7 @@ function noteSpokenLang(text,detected){
   if(!l){l='en-IN';for(const [re,c] of SCRIPT_LANG)if(re.test(text)){l=c;break}}
   replyLangs[S.sel]=l;
 }
+function langName(l){const o=[...$('lang').options].find(o=>o.value===l||ttsLang(o.value)===l);return o?o.textContent.replace(/^.*·\s*/,'').trim():l}
 function replyLang(){return lang()==='auto'?(replyLangs[S.sel]||'en-IN'):lang()}
 // Voice input engine: 'browser' (Web Speech), 'sarvam' (needs key), 'wispr' (Wispr Flow types into the box)
 function engine(){
@@ -385,7 +498,7 @@ async function toggleVte(k){
 }
 document.addEventListener('click',ev=>{const t=ev.target.closest('#vte button[data-k]');if(t)toggleVte(t.dataset.k)});
 $('briefBtn').onclick=ev=>{ev.preventDefault();ev.stopPropagation(); // a tap here, not a toggle of the panel
-  const r=S.brief;if(!r)return;say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),aiExtra(r));S.speech=speakReply(r)};
+  const r=S.brief;if(!r)return;say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),{...(aiExtra(r)||{}),trace:r.trace});S.speech=speakReply(r)};
 function renderWorkspace(){
   const b=S.detail.bed;
   $('pName').textContent=`${b.bed_id} · ${b.patient_name}, ${b.age}${b.sex}`;
@@ -425,6 +538,12 @@ function renderScores(){
   else{rb.className='riskbar '+risk;rb.innerHTML=`<span>${risk}${reasons.length?' · '+esc(reasons.join(' · ')):''}</span><span>${src==='draft'?(r.status==='confirmed'?'✓ logged to HIS':'pending confirm'):'last saved round'}</span>`}
   // Teaching pearl appears only once the round is confirmed and logged: before that the doctor's attention
   // belongs on the numeric read-back. It is never spoken aloud (patient and family can hear the talkback).
+  // Round-to-round trend: from the round being recorded if there is one, else from the saved rounds.
+  const tr=(a&&a.trends&&a.trends.length?a.trends:S.detail.trends)||[], te=$('trend');
+  te.classList.toggle('hidden',!tr.length);
+  const ar={up:'▲',down:'▼',steady:'▬'}, word={worse:'worse',better:'better',steady:'steady'};
+  te.innerHTML=tr.length?`<div class="th">Trend · last ${Math.max(...tr.map(t=>t.values.length))} rounds${a&&a.trends&&a.trends.length?' incl. this one':''}</div><table>`+tr.map(t=>
+    `<tr class="${t.verdict}"><td class="n">${esc(t.name)}</td><td class="v">${t.values.join(' → ')}${t.unit?' '+esc(t.unit):''}</td><td class="d">${ar[t.direction]} ${word[t.verdict]}${t.meaning?' · '+esc(t.meaning):''}</td></tr>`).join('')+'</table>':'';
   const showPearl=pearl&&(r?r.status==='confirmed':src==='saved'); // a round in progress hides the old pearl too
   const p=$('pearl');p.classList.toggle('hidden',!showPearl);p.innerHTML='<b>Teaching pearl</b> <span class="hint">(on screen only, not read aloud)</span><br>'+esc(pearl||'');
 }
@@ -432,8 +551,22 @@ function renderIsbar(){
   const x=(S.detail.escalations||[])[0],el=$('isbar');
   if(!x){el.classList.add('hidden');return}
   el.className='isbar '+x.severity+(x.acknowledged?' acked':'');
-  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--${x.severity==='RED'?'red':'amber'})">🚨 ISBAR senior escalation · ${x.severity}</b><span class="tag ${x.severity}">#${x.escalation_id} · ${x.created_at.slice(11,16)} UTC</span></div><dl>${Object.entries(x.isbar_payload).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div style="font-size:12.5px;margin-bottom:8px"><b>Pending labs:</b> ${x.pending_labs.map(esc).join(' · ')}</div>${x.acknowledged?'<b style="color:var(--green)">✓ Acknowledged by senior</b>':`<button class="btn red" id="ackBtn">Acknowledge (Senior)</button>`}`;
+  const who=x.level==='consultant'?'consultant':'senior';
+  const due=x.escalates_at?`<div class="hint" style="margin:0 0 8px">⏱ Not acknowledged yet: goes to the consultant as RED at ${x.escalates_at.slice(11,16)} UTC if nobody acknowledges.</div>`:'';
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--${x.severity==='RED'?'red':'amber'})">🚨 ISBAR ${who==='consultant'?'⬆ consultant':'senior'} escalation · ${x.severity}</b><span class="tag ${x.severity}">#${x.escalation_id} · ${x.created_at.slice(11,16)} UTC</span></div><dl>${Object.entries(x.isbar_payload).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div style="font-size:12.5px;margin-bottom:8px"><b>Pending labs:</b> ${x.pending_labs.map(esc).join(' · ')}</div>${due}${x.acknowledged?`<b style="color:var(--green)">✓ Acknowledged by ${who}</b>`:`<button class="btn red" id="ackBtn">Acknowledge (${who==='consultant'?'Consultant':'Senior'})</button>`}`;
   const btn=$('ackBtn');if(btn)btn.onclick=async()=>{btn.disabled=true;await api(`/api/escalations/${x.escalation_id}/ack`,{method:'POST'});toast('Escalation acknowledged');refresh()};
+  const box=document.createElement('div');box.className='wabox';el.appendChild(box);
+  api(`/api/escalations/${x.escalation_id}/whatsapp`).then(w=>{box.innerHTML=waHtml(w,true);wireWa(box,w)}).catch(()=>box.remove());
+}
+// WhatsApp: the alert as it will arrive, a one-tap wa.me link, and (with Twilio set up) a Send now button.
+function waHtml(w,inCard){
+  const ls=w.result&&w.result.status!=='link'?w.result:w.last_send;
+  const st=ls?`<div class="hint wast ${esc(ls.status)}">${ls.status==='sent'?'✓ ':ls.status==='failed'?'⚠ ':'… '}${esc(ls.detail)}${ls.at?' · '+esc(ls.at.slice(11,16))+' UTC':''}</div>`:'';
+  return `<details class="wa"${inCard?'':' open'}><summary><span class="wai">WhatsApp</span> alert to the ${esc(w.to_role)}${w.to?' · '+esc(w.to):''}</summary><div class="wabubble">${esc(w.text).replace(/\*([^*\n]+)\*/g,'<b>$1</b>')}</div></details>${st}<div class="warow"><a class="btn wa" href="${esc(w.link)}" target="_blank" rel="noopener">Send on WhatsApp</a>${w.mode!=='link'?`<button class="btn ghost" data-wasend>Send now (${w.mode==='meta'?'WhatsApp API':'Twilio'})</button>`:''}</div>`;
+}
+function wireWa(root,w){
+  const b=root.querySelector('[data-wasend]');
+  if(b)b.onclick=async()=>{b.disabled=true;try{const r=await api(`/api/escalations/${w.escalation_id}/whatsapp`,{method:'POST'});toast(r.result.detail);root.innerHTML=waHtml(r,true);wireWa(root,r)}catch(e){toast('WhatsApp: '+e.message);b.disabled=false}};
 }
 
 // ---------------- conversation
@@ -445,28 +578,36 @@ function aiExtra(r){
 }
 function renderConvo(){
   const c=$('convo'),list=S.convo[S.sel]||[];
-  c.innerHTML=list.length?list.map(m=>`<div class="msg ${m.cls}"><small>${esc(m.who)}${m.ai?'<span class="aib" title="Claude helped with this answer">AI</span>':''}${m.rulesOnly?'<span class="rob" title="The rules read this turn on their own, so nothing was sent to Claude">Rules only · Claude not needed</span>':''}</small>${esc(m.txt)}${m.pts?'<ul class="pts">'+m.pts.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':''}${m.dropped?`<div class="hint">Claude suggestions dropped: ${m.dropped.map(esc).join('; ')}</div>`:''}${sentHtml(m.req)}</div>`).join(''):`<div class="empty">Hold the mic and speak the bedside note${S.scripts[S.sel]?', or press "Simulate Turn 1" to play the demo script for this bed':''}.</div>`;
+  c.innerHTML=list.length?list.map(m=>`<div class="msg ${m.cls}"><small>${esc(m.who)}${m.ai?'<span class="aib" title="Claude helped with this answer">AI</span>':''}${m.rulesOnly?'<span class="rob" title="The rules read this turn on their own, so nothing was sent to Claude">Rules only · Claude not needed</span>':''}</small>${esc(m.txt)}${m.pts?'<ul class="pts">'+m.pts.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':''}${m.ward&&m.ward.length?'<table class="wardt">'+m.ward.map(w=>`<tr data-bed="${esc(w.bed_id)}"><td><b>${esc(w.bed_id)}</b></td><td>${w.risk?`<span class="tag ${esc(w.risk)}">${esc(w.risk)}</span>`:''}</td><td>${esc(w.name||'')}${w.news2!=null?` · NEWS2 ${w.news2}`:''}<br><span class="hint">${esc(w.note||'')}</span></td></tr>`).join('')+'</table>':''}${m.dropped?`<div class="hint">Claude suggestions dropped: ${m.dropped.map(esc).join('; ')}</div>`:''}${sentHtml(m.req)}${m.wa?`<div class="wabox" data-wa="${m.wa.escalation_id}">${waHtml(m.wa,false)}</div>`:''}${m.trace&&m.trace.length?`<details class="trace"><summary>How I decided</summary><ol>${m.trace.map(t=>`<li><b>${esc(t.step)}</b> ${esc(t.detail)}</li>`).join('')}</ol></details>`:''}</div>`).join(''):`<div class="empty">Hold the mic and speak the bedside note${S.scripts[S.sel]?', or press "Simulate Turn 1" to play the demo script for this bed':''}.</div>`;
+  c.querySelectorAll('.wardt tr[data-bed]').forEach(tr=>tr.onclick=()=>selectBed(tr.dataset.bed));
+  c.querySelectorAll('.wabox[data-wa]').forEach(b=>{const m=list.find(x=>x.wa&&String(x.wa.escalation_id)===b.dataset.wa);if(m)wireWa(b,m.wa)});
   c.scrollTop=c.scrollHeight;
 }
 
 async function sendTurn(text,who='Doctor',detectedLang=null){
   text=(text||'').trim();if(!text)return;
+  if(isStopWords(text)){stopSpeech();toast('Stopped');return{status:'stopped'}} // nothing is recorded
   say('doc',who,text);noteSpokenLang(text,detectedLang);
   let r;
   try{r=await api('/api/rounds/turn',{method:'POST',body:JSON.stringify({bed_id:S.sel,scenario_mode:mode(),transcript:text,language:lang()})})}
   catch(e){say('bad','Error',e.message);return}
   if(r.status==='briefing'){ // "history of bed C-14": switch to that bed, read the history, record nothing
     if(r.bed_id!==S.sel)await selectBed(r.bed_id);
-    say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),aiExtra(r));
+    say('ai','WardGuard · briefing',r.talkback+(r.teaching_note?'\n\nWatch for: '+r.teaching_note:'')+(r.teaching_sources&&r.teaching_sources.length?'\nSources: '+r.teaching_sources.join('; '):''),{...(aiExtra(r)||{}),trace:r.trace});
     S.speech=speakReply(r);return r;
   }
   if(r.status==='explain'){ // "why is P-22 red?": switch to that bed, explain, record nothing
     if(r.bed_id!==S.sel)await selectBed(r.bed_id);
-    say('ai','WardGuard · why '+(r.risk||''),r.talkback,{...(aiExtra(r)||{}),pts:r.explain_points&&r.explain_points.length?r.explain_points:null});
+    say('ai','WardGuard · why '+(r.risk||''),r.talkback,{...(aiExtra(r)||{}),pts:r.explain_points&&r.explain_points.length?r.explain_points:null,trace:r.trace});
     S.speech=speakReply(r);return r;
   }
+  if(r.status==='ward'){ // "who's sickest", "any alerts", "what's pending", "acknowledge P-22", "help": the round is left as it was
+    const t={sickest:'sickest first',alerts:'open alerts',pending:'pending',ack:'acknowledge',help:'what you can say',whatsapp:'WhatsApp'}[r.ward_intent]||'ward';
+    say('ai','WardGuard · '+t,r.talkback,{ward:r.ward_rows,trace:r.trace,wa:r.whatsapp||null});
+    S.speech=speakReply(r);if(r.ward_intent==='ack')refresh();return r;
+  }
   const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
-  say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback,aiExtra(r)||(S.config.claude_configured&&r.status!=='error'?{rulesOnly:true}:null));
+  say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback,{...(aiExtra(r)||(S.config.claude_configured&&r.status!=='error'?{rulesOnly:true}:{})),trace:r.trace,wa:r.whatsapp||null});
   S.speech=speakReply(r); // hands-free mode waits on this before listening again
   S.resp[S.sel]=r.status==='cancelled'?null:r;
   return r;
@@ -493,7 +634,7 @@ $('typer').onsubmit=async e=>{
 $('confirmBtn').onclick=async()=>{
   say('doc','Doctor','[Confirm button]');
   const r=await api('/api/rounds/confirm',{method:'POST',body:JSON.stringify({bed_id:S.sel,voice_confirmed:false})});
-  say(r.status==='confirmed'?'ok':'ai','WardGuard · '+r.status,r.talkback);speakReply(r);S.resp[S.sel]=r;if(r.status==='confirmed')S.sim[S.sel]=3;refresh();
+  say(r.status==='confirmed'?'ok':'ai','WardGuard · '+r.status,r.talkback,{wa:r.whatsapp||null});speakReply(r);S.resp[S.sel]=r;if(r.status==='confirmed')S.sim[S.sel]=3;refresh();
 };
 $('cancelBtn').onclick=async()=>{await api('/api/rounds/cancel',{method:'POST',body:JSON.stringify({bed_id:S.sel})});S.resp[S.sel]=null;S.sim[S.sel]=0;say('ai','WardGuard','Draft cancelled. Nothing was saved.');renderWorkspace()};
 
@@ -528,15 +669,16 @@ async function playSarvam(b64){
   const a=audioEl=new Audio('data:audio/wav;base64,'+b64);
   return new Promise(done=>{a.onended=a.onpause=()=>done(true);a.play().catch(()=>done(false))});
 }
-async function speak(text,{force=false,language=null,translate=true}={}){
-  // resolves when playback has finished, so the teaching pearl can follow the confirmation
+async function speak(text,{force=false,language=null,translate=true,keep=[]}={}){
+  // resolves when playback has finished, so the teaching pearl can follow the confirmation.
+  // Resolves to Sarvam's answer (what was spoken, in which language) when Sarvam spoke it.
   if(!force&&!$('talkback').checked)return;
   const l=language||replyLang();
   if(S.config.sarvam_configured){
-    try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN'})});
+    try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN',keep_terms:keep})});
       if(r.status==='ok'){
         $('ttsHint').textContent=`Talkback voice: Sarvam ${r.model}${r.speaker?' · '+r.speaker:''} · ${r.language} ✓`;$('ttsHint').style.color='';
-        if(await playSarvam(r.audio_base64))return;
+        if(await playSarvam(r.audio_base64))return r;
         // the browser refused to play it: say it with the built-in voice rather than stay silent
         $('ttsHint').textContent='⚠ The browser blocked Sarvam audio, so the built-in voice was used. Tap the page once to allow it.';$('ttsHint').style.color='var(--red)';
         await browserSpeak(text,language?ttsLang(language):'en-IN');return}
@@ -547,12 +689,53 @@ async function speak(text,{force=false,language=null,translate=true}={}){
 }
 // Talkback in the doctor's language; after a confirmed round, the teaching pearl follows in English
 // (drug names and guideline terms are not machine-translated, for safety).
+// Stop WardGuard talking: "stop" in English or any of the app's languages, said on its own.
+function stopSpeech(){speakSeq++;if(window.speechSynthesis)speechSynthesis.cancel();if(audioEl)audioEl.pause()}
+const STOP_WORDS=new Set([
+  // English
+  'stop','stop it','stop talking','stop speaking','quiet','be quiet','silence','enough','thats enough','that is enough','shut up','pause','hush','hold on','wait',
+  // Hindi / Hinglish
+  'ruko','ruk','ruk jao','rukiye','rukho','bas','bas karo','band karo','chup','chup karo','chup raho','रुको','रुक','रुक जाओ','रुकिए','बस','बस करो','बंद करो','चुप','चुप करो','चुप रहो',
+  // Telugu
+  'aapu','apu','aagu','agu','aapandi','aagandi','chaalu','chalu','ఆపు','ఆగు','ఆపండి','ఆగండి','చాలు',
+  // Kannada
+  'nillisu','nillu','saaku','saku','nillisi','ನಿಲ್ಲಿಸು','ನಿಲ್ಲು','ಸಾಕು','ನಿಲ್ಲಿಸಿ',
+  // Tamil
+  'niruthu','nirutthu','niruthungal','podhum','pothum','நிறுத்து','நிறுத்துங்கள்','நில்லு','போதும்',
+  // Malayalam
+  'nirthu','nirth','mathi','നിർത്തു','നിർത്ത്','നിർത്തൂ','മതി',
+  // Marathi
+  'thamba','thamb','bas kar','थांबा','थांब','बस कर',
+  // Bengali
+  'thamo','thamun','bondho koro','chup koro','থামো','থামুন','বন্ধ করো','চুপ','চুপ করো',
+  // Gujarati
+  'atko','bandh karo','અટકો','બંધ કરો','બસ',
+  // Punjabi
+  'ਰੁਕੋ','ਬਸ','ਬੰਦ ਕਰੋ','ਚੁੱਪ']);
+function isStopWords(text){
+  let t=(text||'').toLowerCase().normalize('NFC').replace(/['’]/g,'').replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
+  t=t.replace(/^(?:hey\s+)?(?:wardy|ward he|ward d|wordy|ward)\s+/,'');          // "Hey Wardy, stop"
+  t=t.replace(/^(?:please|plz|pls|okay|ok|arre|arey)\s+/,'').replace(/\s+(?:please|plz|pls|ji|now|it)$/,'');
+  t=t.split(' ').filter((w,i,a)=>w!==a[i-1]).join(' ');                          // "ruko ruko" → "ruko"
+  return t.length>0&&t.length<=24&&STOP_WORDS.has(t);
+}
 let speakSeq=0; // bumped whenever newer speech or the mic takes over, so a stale pearl never plays
 async function speakReply(r){
   const my=++speakSeq;
-  if(r.status==='briefing'){ // patient history and its teaching note: English, never machine-translated
-    await speak(r.talkback,{language:'en-IN',translate:false});
-    if(my===speakSeq&&r.teaching_note)await speak('Watch for. '+r.teaching_note,{language:'en-IN',translate:false});
+  if(r.status==='briefing'){ // patient history, then what to watch for, in the reply language
+    // The patient's name, operation, drugs and clinical words stay in English (keep_terms); if the translator
+    // changes one of them, the server speaks that part in English instead. The English text stays on screen.
+    const l=replyLang(),local=ttsLang(l)!=='en-IN';
+    if(local&&!S.config.sarvam_configured)say('ai','WardGuard',`Read in English: translating the briefing into ${langName(l)} needs a Sarvam key (⚙ Settings).`);
+    const parts=[['History',r.talkback]];if(r.teaching_note)parts.push(['Watch for',r.teaching_note]);
+    for(const [label,text] of parts){
+      if(my!==speakSeq)return;
+      const said=await speak(label==='Watch for'?'Watch for. '+text:text,{keep:r.keep_terms||[]});
+      if(local&&said&&said.spoken_text){
+        if(said.translation_fallback)say('ai','WardGuard',`${label} read in English (${said.translation_fallback}).`);
+        else say('ai',`WardGuard · ${label.toLowerCase()} · ${langName(said.spoken_language||l)}`,said.spoken_text);
+      }
+    }
     return;
   }
   await speak(r.talkback);
@@ -648,6 +831,9 @@ async function poll(){try{const {version}=await api('/api/db/version');if(versio
 // ---------------- settings / reset / language
 $('settingsBtn').onclick=()=>$('modal').classList.remove('hidden');
 $('mClose').onclick=()=>$('modal').classList.add('hidden');
+$('waSave').onclick=async()=>{const v=id=>$(id).value.trim()||null;
+  try{await api('/api/config/whatsapp',{method:'POST',body:JSON.stringify({senior:v('waSenior'),consultant:v('waConsultant'),twilio_sid:v('waSid'),twilio_token:v('waToken'),twilio_from:v('waFrom'),meta_token:v('waMetaToken'),meta_phone_id:v('waMetaId'),meta_template:v('waMetaTpl')})});
+  ['waSenior','waConsultant','waSid','waToken','waFrom','waMetaToken','waMetaId','waMetaTpl'].forEach(i=>$(i).value='');await loadConfig();toast('WhatsApp saved')}catch(e){toast('WhatsApp: '+e.message)}};
 $('mSave').onclick=async()=>{const k=$('keyIn').value.trim();if(!k)return;try{await api('/api/config/sarvam-key',{method:'POST',body:JSON.stringify({api_key:k})});$('keyIn').value='';await loadConfig();toast('Sarvam key active')}catch(e){toast('Key rejected: '+e.message)}};
 $('mClear').onclick=async()=>{await api('/api/config/sarvam-key',{method:'DELETE'});await loadConfig();toast('Runtime key removed')};
 $('claudeStatus').onclick=()=>$('modal').classList.remove('hidden');
@@ -666,6 +852,8 @@ function noteCard(n){
 async function loadNotes(){const list=await api('/api/teaching-notes');$('notesList').innerHTML=list.map(noteCard).join('')}
 $('notesBtn').onclick=async()=>{$('notesModal').classList.remove('hidden');await loadNotes()};
 $('notesClose').onclick=()=>$('notesModal').classList.add('hidden');
+$('scoresBtn').onclick=()=>$('scoresModal').classList.remove('hidden');
+$('scoresClose').onclick=()=>$('scoresModal').classList.add('hidden');
 $('notesList').onclick=async ev=>{const b=ev.target.closest('button[data-rv]');if(!b)return;
   const who=prompt('Reviewer name (kept with the note):','Dr ');if(!who||who.trim().length<2)return;
   await api(`/api/teaching-notes/${b.dataset.rv}/review`,{method:'POST',body:JSON.stringify({status:b.dataset.st,reviewer:who.trim()})});await loadNotes();toast('Note '+b.dataset.st)};

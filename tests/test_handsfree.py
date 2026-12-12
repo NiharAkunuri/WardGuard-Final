@@ -78,3 +78,11 @@ def test_sarvam_call_is_retried_once_when_the_connection_drops(monkeypatch):
     monkeypatch.setattr(v.asyncio, "sleep", lambda s: real_sleep(0))
     r = asyncio.run(v.speech_to_text(b"not a wav", "turn.wav", "audio/wav", "en-IN"))
     assert r["status"] == "ok" and r["transcript"] == "pulse 110" and len(calls) == 2
+
+
+def test_barge_in_acts_on_the_partial_wake_phrase_while_speaking():
+    # While WardGuard talks, a final Vosk result only arrives after the speech ends, so barge-in must
+    # listen to partial results ("Hey Wardy, stop" cuts the reply mid-sentence)
+    js = (Path(__file__).resolve().parent.parent / "app" / "static" / "handsfree.js").read_text()
+    assert "rec.on('partialresult'" in js
+    assert "if (HF.state !== 'speaking' || !text) return;" in js

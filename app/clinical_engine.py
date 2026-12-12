@@ -61,6 +61,10 @@ def words_to_digits(text: str) -> str:
             j += 1
             if trail:
                 break
+        if j == i:  # nothing consumed: never loop on the same token
+            out.append(toks[i])
+            i += 1
+            continue
         total = cur
         num = str(total)
         if not trail and j + 1 < len(toks) and toks[j].lower() == "point":
@@ -96,7 +100,7 @@ def to_fahrenheit(c: float) -> float:
 
 def _negated(text: str, start: int) -> bool:
     before = text[max(0, start - 22):start]
-    return bool(re.search(r"\b(?:no|not|nil|without|denies|absent|koi)\s+(?:\w+\s+){0,2}$", before))
+    return bool(re.search(r"\b(?:no|not|nil|without|denies|absent|koi|non)[\s-]+(?:\w+\s+){0,2}$", before))
 
 
 def _blank(text: str, span: Tuple[int, int]) -> str:
@@ -143,13 +147,13 @@ _ABDOMEN = [
     ("rebound_tenderness", r"\brebound(?:\s*tenderness)?\b"),
 ]
 
-_DVT = r"\b(?:calf\s*(?:swelling|swollen|tender(?:ness)?|pain)|swollen\s*calf|leg\s*swelling|swollen\s*leg|pindli\s*(?:mein\s*)?(?:sujan|dard))\b"
+_DVT = r"\b(?:(?:calf|calves)\s*(?:(?:is|are)\s*)?(?:swelling|swollen|tender(?:ness)?|pain)|swollen\s*(?:calf|calves)|leg\s*swelling|swollen\s*leg|pindli\s*(?:mein\s*)?(?:sujan|dard))\b"
 
 # Wells DVT criteria (Wells et al. 2003). Each is a boolean field so a later turn can add or negate it.
 # Calf circumference is a number (cm bigger than the other calf, measured 10 cm below the tibial tuberosity).
 _CALF_CM = r"\bcalf\b[^.;\d]{0,40}?(\d{1,2}(?:\.\d)?)\s*(?:cm|cms|centimet(?:er|re)s?)\b"
 _WELLS_PATTERNS = [
-    ("wells_deep_vein_tenderness", r"\b(?:tender(?:ness)?\s*(?:along|over|on)\s*(?:the\s*)?(?:deep\s*veins?|(?:deep\s*)?venous\s*(?:system|line)|veins?|calf|thigh)|calf\s*(?:is\s*)?(?:tender(?:ness)?|pain(?:ful)?)|tender\s*calf|(?:swelling|swollen)\s*(?:and|with)\s*tender(?:ness)?|pindli\s*(?:mein\s*)?dard)\b"),
+    ("wells_deep_vein_tenderness", r"\b(?:deep[\s-]*veins?\s*tender(?:ness)?|tender(?:ness)?\s*(?:along|over|on)\s*(?:the\s*)?(?:deep\s*veins?|(?:deep\s*)?venous\s*(?:system|line)|veins?|calf|thigh)|calf\s*(?:is\s*)?(?:tender(?:ness)?|pain(?:ful)?)|tender\s*calf|(?:swelling|swollen)\s*(?:and|with)\s*tender(?:ness)?|pindli\s*(?:mein\s*)?dard)\b"),
     ("wells_entire_leg_swollen", r"\b(?:(?:whole|entire|full)\s*(?:left\s*|right\s*)?leg\s*(?:is\s*)?(?:swollen|swelling|o?edematous)|swelling\s*of\s*the\s*(?:whole|entire)\s*(?:left\s*|right\s*)?leg|(?:whole|entire)\s*(?:left\s*|right\s*)?leg\s*swelling)\b"),
     ("wells_pitting_oedema", r"\bpitting\b"),
     ("wells_collateral_veins", r"\b(?:collateral\s*(?:superficial\s*)?veins?|(?:dilated|prominent|distended)\s*superficial\s*veins?)\b"),
@@ -160,6 +164,24 @@ _WELLS_PATTERNS = [
     ("wells_alternative_dx", r"\b(?:(?:alternative|other)\s*diagnosis\s*(?:is\s*)?(?:as\s*|more\s*)?likely|(?:likely|probably|more\s*likely)\s*(?:cellulitis|baker'?s?\s*cyst|ha?ematoma|muscle\s*(?:strain|injury))|(?:cellulitis|baker'?s?\s*cyst)\s*(?:is\s*)?(?:more\s*)?likely)\b"),
 ]
 _LEG_SIGNS = ("wells_deep_vein_tenderness", "wells_entire_leg_swollen", "wells_pitting_oedema", "wells_collateral_veins")
+# A normal calf examination, so a post-op round can record "calves checked, nothing found"
+_CALF_NORMAL = (r"\b(?:calf|calves|legs?|pindli(?:yan|yaan)?)\s*(?:are\s*|is\s*|both\s*|look\s*)?(?:soft|normal|fine|ok(?:ay)?|"
+                r"non[\s-]*tender|not\s*tender|nontender|supple|clear|unremarkable|no\s*(?:swelling|tenderness|signs?|dvt)|theek)\b|"
+                r"\b(?:no|nil)\s*(?:calf|leg)\s*(?:signs?|tenderness|pain|swelling|oedema|edema)\b|"
+                r"\bno\s*(?:signs?\s*of\s*)?(?:dvt|deep\s*vein\s*thrombosis)(?:\s*signs?)?\b|"
+                r"\b(?:soft|non[\s-]*tender|normal)\s*(?:calf|calves)\b")
+
+# Calves the same size: the Wells calf circumference difference is 0
+_CALF_EQUAL = (r"\b(?:no|nil|zero)\s*(?:calf\s*)?(?:circumference\s*)?difference\b|\bdifference\s*(?:is\s*)?(?:nil|zero|none)\b|"
+               r"\b(?:calf|calves)\s*(?:are\s*|is\s*)?(?:equal|the\s*same\s*size|same\s*size|symmetrical)\b|\bsame\s*circumference\b")
+# "Calves equal": both calves examined and the same size, so a normal calf check. ("No calf difference" alone is
+# only the Wells measurement: it can be the answer to the follow-up after a swollen calf.)
+_CALVES_SAME = r"\b(?:calf|calves)\s*(?:are\s*|is\s*)?(?:equal|the\s*same\s*size|same\s*size|symmetrical)\b"
+# A calf examined and found not tender: no deep-vein tenderness
+_NOT_TENDER = r"\b(?:calf|calves|veins?)\s*(?:is\s*|are\s*)?(?:not|non)[\s-]*tender\b|\bno\s*tenderness\s*(?:along|over)\b"
+# No DVT risk factors in the history: previous DVT, active cancer, paralysis or plaster, bedridden all answered no
+_NO_VTE_RISK = (r"\b(?:no|nil|none)\s*(?:(?:dvt|vte|clot|thrombosis)\s*)?(?:risk\s*factors?|relevant\s*history)\b|"
+                r"\bno\s*(?:dvt|vte)\s*history\b|\bnone\s*of\s*(?:those|these|them)\b")
 
 _O2_ON = r"\b(?:on\s*(?:oxygen|o2)|(?:on\s*)?\d+\s*(?:l|litres?|liters?)\s*(?:of\s*)?(?:oxygen|o2|per\s*min\w*|/min|via|nasal|mask)|on\s*\d+\s*(?:l|litres?|liters?)\b|nasal\s*(?:prongs?|cannula)|face\s*mask|venturi|nrbm|non[\s-]*rebreather|hfnc|high\s*flow)"
 _O2_OFF = r"\b(?:room\s*air|on\s*ra|ra|on\s*air|no\s*oxygen|off\s*oxygen)\b"
@@ -177,6 +199,8 @@ class ParseResult:
 def normalise(text: str) -> str:
     t = text.lower().replace("’", "'")
     t = t.replace("%", " percent ").replace("°", " degrees ")
+    # Spoken fillers ("pulse is uh 110") would break "<vital> <number>"; drop them before parsing.
+    t = re.sub(r"(?<![\w-])(?:u+m+|u+h+m*|e+r+m*|h+m+|a+h+)(?![\w-])[,.]?", " ", t)
     t = words_to_digits(t)
     t = re.sub(r"(\d)\s*(?:ml|mls|milliliters?|millilitres?)\b", r"\1 ml", t)
     return re.sub(r"\s+", " ", t).strip()
@@ -320,6 +344,11 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
     if flags:
         res.fields["abdomen_flags"] = flags
 
+    m = re.search(_NO_VTE_RISK, t)
+    if m:
+        for k in VTE_RECORD_ITEMS:
+            res.fields[k] = False
+        t = _blank(t, m.span())  # "no DVT risk factors" is history, not a calf examination
     m = re.search(_DVT, t)
     if m:
         res.fields["dvt_signs"] = not _negated(t, m.start())
@@ -327,8 +356,14 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
         m = re.search(pat, t)
         if m:
             res.fields[name] = not _negated(t, m.start())
+    if "calf_diff_cm" not in res.fields and re.search(_CALF_EQUAL, t):
+        res.fields["calf_diff_cm"] = 0.0
+    if "wells_deep_vein_tenderness" not in res.fields and re.search(_NOT_TENDER, t):
+        res.fields["wells_deep_vein_tenderness"] = False
     if any(res.fields.get(k) for k in _LEG_SIGNS) or (res.fields.get("calf_diff_cm") or 0) >= 3:
         res.fields["dvt_signs"] = True
+    if res.fields.get("dvt_signs") is None and (re.search(_CALF_NORMAL, t) or re.search(_CALVES_SAME, t)):
+        res.fields["dvt_signs"] = False  # calves examined, nothing found
     return res
 
 
@@ -452,19 +487,134 @@ def compute_aki(f: Dict) -> bool:
     return f.get("urine_output_6h_ml") is not None and f["urine_output_6h_ml"] < AKI_URINE_6H_ML
 
 
+# Round-to-round trends. A single reading says where the patient is; the direction over the last rounds says
+# where the patient is going. Each row: field, spoken name, unit, smallest change that counts, and which
+# direction is a WORSE sign ("up" or "down"). BP is worse only when it falls.
+TREND_PARAMS = [
+    ("pulse_rate", "pulse", "", 10, "up"),
+    ("temperature_c", "temperature", "F", 0.5, "up"),
+    ("respiration_rate", "resp rate", "", 3, "up"),
+    ("spo2_percent", "sats", "%", 2, "down"),
+    ("systolic_bp", "BP", "", 15, "down"),
+    ("urine_output_6h_ml", "urine", "ml", 50, "down"),
+    ("drain_output_ml", "drain output", "ml", 30, "up"),
+    ("ng_output_ml", "NG output", "ml", 50, "up"),
+]
+# What a better or worse trend means for the drains and tubes, said once on screen.
+TREND_MEANING = {
+    ("ng_output_ml", "better"): "gut function returning",
+    ("ng_output_ml", "worse"): "ileus or obstruction?",
+    ("drain_output_ml", "better"): "settling",
+    ("drain_output_ml", "worse"): "bleeding or leak?",
+    ("urine_output_6h_ml", "worse"): "falling perfusion?",
+}
+ANASTOMOSIS_TOPICS = {"laparotomy_resection", "pancreatectomy"}
+
+
+def _trend_value(key: str, v):
+    return None if v is None else to_fahrenheit(v) if key == "temperature_c" else v
+
+
+def trends(history: List[Dict], current: Optional[Dict] = None) -> List[Dict]:
+    """Direction of each reading over the last three rounds (oldest first; `current` is the round being
+    recorded, if any). A change only counts when it is at least the minimum for that reading, and runs the same
+    way across the rounds; otherwise just the last two rounds are compared."""
+    rounds = [r for r in (list(history or []) + ([current] if current else []))][-3:]
+    out: List[Dict] = []
+    for key, name, unit, step, worse_dir in TREND_PARAMS:
+        vals = [r.get(key) for r in rounds]
+        while vals and vals[0] is None:
+            vals.pop(0)
+        if len(vals) < 2 or None in vals:
+            continue
+        if key == "temperature_c":
+            step = round(step * 9 / 5, 1)
+        vals = [_trend_value(key, v) for v in vals]
+        steps = [b - a for a, b in zip(vals, vals[1:])]
+        if len(vals) == 3 and not (all(s >= 0 for s in steps) or all(s <= 0 for s in steps)):
+            vals = vals[-2:]  # zig-zag: only the latest change means anything
+        delta = vals[-1] - vals[0]
+        direction = "steady" if abs(delta) < step else "up" if delta > 0 else "down"
+        if direction == "steady":
+            verdict = "steady"
+        elif direction == worse_dir:
+            verdict = "worse"
+        elif key == "systolic_bp" and vals[0] >= 110:
+            verdict = "steady"  # a BP rising from a normal value is not a sign of anything
+        else:
+            verdict = "better"
+        out.append({"key": key, "name": name, "unit": unit, "values": [round(v, 1) if isinstance(v, float) else v for v in vals],
+                    "direction": direction, "verdict": verdict, "meaning": TREND_MEANING.get((key, verdict), "")})
+    return out
+
+
+def trend_alert(tr: List[Dict], bed: Dict) -> Optional[str]:
+    """Post-op red flag from the trend alone: pulse climbing with a rising temperature or drain output.
+    After an anastomosis this is the classic early picture of a leak, often before any single number is abnormal."""
+    v = {t["key"]: t for t in tr if t["verdict"] == "worse" and len(t["values"]) >= 3}
+    if "pulse_rate" not in v or not ({"temperature_c", "drain_output_ml"} & set(v)):
+        return None
+    what = _join(["pulse"] + [v[k]["name"] for k in ("temperature_c", "drain_output_ml") if k in v])
+    h = bed.get("history") or {}
+    if isinstance(h, str):
+        import json
+        h = json.loads(h)
+    cause = "anastomotic leak?" if h.get("procedure_key") in ANASTOMOSIS_TOPICS else "bleeding or sepsis?"
+    return f"Rising {what} over 3 rounds ({cause})"
+
+
+def _fmt_trend_value(t: Dict, v) -> str:
+    return f"{v:g}" if isinstance(v, float) else str(v)
+
+
+def trend_sentence(tr: List[Dict], since_last: bool = False) -> str:
+    """'Getting worse: pulse up from 90 to 96 to 104. Getting better: NG output down from 600 to 150 ml.'
+    since_last: the read-back, which only compares with the previous round."""
+    parts = []
+    for verdict, label in (("worse", "Getting worse"), ("better", "Getting better")):
+        items = []
+        for t in tr:
+            if t["verdict"] != verdict:
+                continue
+            vals = t["values"][-2:] if since_last else t["values"]
+            if since_last:  # the trend runs over 3 rounds; say nothing if this round did not move that way
+                d = vals[-1] - vals[0]
+                if d == 0 or (t["direction"] == "up") != (d > 0):
+                    continue
+            unit = f" {t['unit']}" if t["unit"] in ("ml", "F") else ""
+            seq = " to ".join(_fmt_trend_value(t, x) for x in vals)
+            items.append(f"{t['name']} {t['direction']} from {seq}{unit}")
+        if items:
+            parts.append(f"{label}: {_join(items)}.")
+    if not parts:
+        return "" if since_last or not tr else "Readings steady."
+    steady = [t["name"] for t in tr if t["verdict"] == "steady" and t["key"] in ("ng_output_ml", "drain_output_ml")]
+    if steady and not since_last:
+        parts.append(f"Steady: {_join(steady)}.")
+    return " ".join(parts)
+
+
 # ---------------------------------------------------------------------------
 # 3. Assessment and risk decision tree
 # ---------------------------------------------------------------------------
 
 REQUIRED = {
     "CASUALTY": NEWS2_INPUTS,
-    "POST_OP": NEWS2_INPUTS + ["urine_output_6h_ml"],
+    # post-op: every round also checks the calves for DVT (surgery is itself a Wells point)
+    "POST_OP": NEWS2_INPUTS + ["urine_output_6h_ml", "dvt_signs"],
 }
+
+# A swollen or tender calf: the Wells leg findings are needed before the round can be confirmed.
+DVT_DETAILS = ["calf_diff_cm", "wells_pitting_oedema", "wells_deep_vein_tenderness"]
 
 SPOKEN_NAMES = {
     "respiration_rate": "respiratory rate", "spo2_percent": "SpO2", "on_supplemental_o2": "room air or oxygen",
     "systolic_bp": "blood pressure", "pulse_rate": "pulse", "consciousness_acvpu": "consciousness level",
     "temperature_c": "temperature", "urine_output_6h_ml": "6-hour urine output",
+    "dvt_signs": "a calf check",
+    "calf_diff_cm": "calf circumference difference", "wells_pitting_oedema": "pitting oedema",
+    "wells_deep_vein_tenderness": "deep-vein tenderness",
+    "vte_history": "DVT history: previous DVT, active cancer, paralysis or plaster, or bedridden",
 }
 
 
@@ -487,16 +637,59 @@ class Assessment:
     wells_score: Optional[int] = None
     wells_breakdown: Dict[str, int] = field(default_factory=dict)
     wells_note: str = ""
+    trends: List[Dict] = field(default_factory=list)
+    sepsis_screen: bool = False  # possible sepsis on the bedside screen, below the qSOFA alert
 
     def to_dict(self) -> Dict:
         return asdict(self)
 
 
-def missing_fields(scenario: str, f: Dict) -> List[str]:
-    return [k for k in REQUIRED[scenario] if f.get(k) in (None, "")]
+def needs_vte_history(scenario: str, f: Dict, vte_reviewed: bool) -> bool:
+    """Ask once per patient for the Wells history (previous DVT, active cancer, paralysis or plaster, bedridden):
+    on the first post-op round, or the first round with leg signs, until a round answers any of them."""
+    if vte_reviewed or not (scenario == "POST_OP" or f.get("dvt_signs")):
+        return False
+    return all(f.get(k) is None for k in VTE_RECORD_ITEMS)
 
 
-def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
+def missing_fields(scenario: str, f: Dict, vte_reviewed: bool = True) -> List[str]:
+    miss = [k for k in REQUIRED[scenario] if f.get(k) in (None, "")]
+    if f.get("dvt_signs"):
+        miss += [k for k in DVT_DETAILS if f.get(k) is None]
+    if needs_vte_history(scenario, f, vte_reviewed):
+        miss.append("vte_history")
+    return miss
+
+
+def vte_record_update(record: List[str], f: Dict) -> Tuple[List[str], List[str], List[str]]:
+    """History items said in a round go onto the patient record: yes adds, an explicit no removes.
+    Returns (new record, added, removed)."""
+    have = set(record)
+    added = [k for k in VTE_RECORD_ITEMS if f.get(k) is True and k not in have]
+    removed = [k for k in VTE_RECORD_ITEMS if f.get(k) is False and k in have]
+    return sorted((have | set(added)) - set(removed)), added, removed
+
+
+SEPSIS_FEVER_C, SEPSIS_HYPOTHERMIA_C = 38.3, 36.0
+
+
+def possible_sepsis(f: Dict) -> Optional[str]:
+    """Sepsis screen from the bedside readings alone (SIRS vital signs, as used by NICE NG51 and the Surviving
+    Sepsis Campaign for screening): a temperature of 38.3 °C or more (or under 36 °C) with a pulse over 90 or a
+    breathing rate over 20. It fires hours before qSOFA, which waits for low BP, fast breathing AND confusion.
+    Returns the reason in words, or None."""
+    t, hr, rr = f.get("temperature_c"), f.get("pulse_rate"), f.get("respiration_rate")
+    if t is None or not (t >= SEPSIS_FEVER_C or t < SEPSIS_HYPOTHERMIA_C):
+        return None
+    signs = [x for x, on in ((f"pulse {hr}", hr is not None and hr > 90), (f"resp rate {rr}", rr is not None and rr > 20)) if on]
+    if not signs:
+        return None
+    temp = f"fever {to_fahrenheit(t):g} F" if t >= SEPSIS_FEVER_C else f"temperature {to_fahrenheit(t):g} F"
+    return f"Possible sepsis: {temp} with {_join(signs)}"
+
+
+def assess(f: Dict, scenario: str, bed: Dict, history: Optional[List[Dict]] = None) -> Assessment:
+    """history: the saved rounds before this one, oldest first. Used only for trends, never for the scores."""
     recent_surgery = bed.get("ward_type") == "POST_OP"
     n = compute_news2(f)
     news2, breakdown = (n if n else (None, {}))
@@ -520,6 +713,10 @@ def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
         postop.append(f"High NG output {f['ng_output_ml']} ml")
     if f.get("hydration_status") in ("DEHYDRATED", "OVERHYDRATED"):
         postop.append(f"Fluid balance: {f['hydration_status'].lower()}")
+    tr = trends(history or [], f)
+    alert = trend_alert(tr, bed) if recent_surgery else None
+    if alert:
+        postop.append(alert)
 
     reasons: List[str] = []
     risk = "GREEN"
@@ -538,8 +735,13 @@ def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
         risk = "AMBER"; reasons.append("Post-op red flag")
 
     sepsis = q is not None and q >= 2
+    screen = possible_sepsis(f)
     if sepsis:
         reasons.append(f"qSOFA {q} (sepsis alert)")
+        if risk == "GREEN":
+            risk = "AMBER"
+    elif screen:
+        reasons.append(screen)
         if risk == "GREEN":
             risk = "AMBER"
     if abd:
@@ -551,7 +753,7 @@ def assess(f: Dict, scenario: str, bed: Dict) -> Assessment:
         reasons.append(f"NEWS2 {news2}: low risk" if news2 is not None else "Incomplete data")
 
     a = Assessment(news2, breakdown, any3, q, sepsis, f.get("gcs_score"), wells, aki, abd,
-                   postop, risk, reasons, "", [])
+                   postop, risk, reasons, "", [], trends=tr, sepsis_screen=bool(screen) and not sepsis)
     if wb is not None:
         a.wells_score, a.wells_breakdown = sum(wb.values()), wb
         if f.get("dvt_signs") and f.get("calf_diff_cm") is None:
@@ -578,6 +780,8 @@ def missing_question(bed_id: str, missing: List[str]) -> str:
             names.append("SpO2 with oxygen status")
         else:
             names.append(SPOKEN_NAMES[k])
+    if all(k in DVT_DETAILS for k in missing):
+        return f"Bed {bed_id}: for Wells DVT, I still need {_join(names)}."
     return f"Bed {bed_id}: I still need {_join(names)}."
 
 
@@ -641,14 +845,16 @@ def readback(bed_id: str, f: Dict, a: Assessment, scenario: str) -> str:
     scores = f"NEWS2 is {a.news2}"
     if a.qsofa is not None and (a.qsofa >= 1 or scenario == "CASUALTY"):
         scores += f", qSOFA {a.qsofa}"
+    if a.sepsis_screen:
+        scores += ", possible sepsis"
     if a.wells_dvt_risk == "HIGH":
         scores += ", Wells DVT high"
     if a.aki_flag:
         scores += ", AKI flag on"
-    if a.wells_note and scenario == "POST_OP":
-        scores += ". Calf circumference not measured"
     action = "escalate and log to HIS" if a.risk in ("AMBER", "RED") else "log to HIS"
-    return f"Confirming Bed {bed_id}: {body}. {scores}. Risk {a.risk}. Say confirm to {action}."
+    change = trend_sentence(a.trends, since_last=True)
+    change = f" Since the last round, {change[:1].lower() + change[1:]}" if change else ""
+    return f"Confirming Bed {bed_id}: {body}.{change} {scores}. Risk {a.risk}. Say confirm to {action}."
 
 
 def confirm_message(bed_id: str, a: Assessment, scenario: str) -> str:
@@ -665,6 +871,9 @@ def build_isbar(bed: Dict, f: Dict, a: Assessment) -> Dict[str, str]:
     }.get(a.risk, "")
     if a.sepsis_alert:
         rec += "Start sepsis bundle within 1 hour. "
+    elif a.sepsis_screen:
+        rec += ("Possible sepsis: blood cultures and lactate, then the first antibiotic within 1 hour. Don't hold it "
+                "for a joint aspiration or renal function unless a senior judges the patient stable. ")
     if a.acute_abdomen:
         rec += "Keep nil by mouth; urgent surgical consult. "
     if a.wells_dvt_risk == "HIGH":
@@ -683,7 +892,7 @@ def build_isbar(bed: Dict, f: Dict, a: Assessment) -> Dict[str, str]:
 
 def pending_labs(a: Assessment, f: Dict) -> List[str]:
     labs: List[str] = []
-    if a.sepsis_alert or f.get("skin_status") == "COLD_CLAMMY":
+    if a.sepsis_alert or a.sepsis_screen or f.get("skin_status") == "COLD_CLAMMY":
         labs += ["Serum lactate", "Blood cultures x2", "CBC", "CRP"]
     if a.acute_abdomen:
         labs += ["Serum amylase / lipase", "Erect chest X-ray", "USG abdomen"]
@@ -702,10 +911,19 @@ def pending_labs(a: Assessment, f: Dict) -> List[str]:
 
 def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
     drain_high = (f.get("drain_output_ml") or 0) >= 200
-    if a.sepsis_alert and a.acute_abdomen:
+    leak = any("anastomotic leak" in x for x in a.postop_flags)
+    if leak:
+        p = ("A pulse that climbs round after round, with a rising temperature or drain output, is the earliest sign of an "
+             "anastomotic leak, often days before the abdomen gives it away. Tell the registrar now, send CRP and lactate, "
+             "and check the drain fluid; don't wait for the BP to fall.")
+    elif a.sepsis_alert and a.acute_abdomen:
         p = "qSOFA ≥ 2 with a rigid abdomen: think perforation. Start the sepsis bundle within 1 h and get an early surgical review."
     elif a.sepsis_alert:
         p = "qSOFA ≥ 2: run the Sepsis Six within the hour: oxygen, cultures, IV antibiotics, fluids, lactate, urine output."
+    elif a.sepsis_screen:
+        p = ("Fever with a fast pulse is sepsis until proven otherwise: find the source, send cultures and lactate, and give "
+             "the first antibiotic within the hour. 'Aspirate before antibiotics' is for stable patients only. "
+             "Paracetamol hides the fever, not the infection: watch the pulse and breathing rate on the next rounds.")
     elif a.aki_flag and drain_high:
         p = "Post-op oliguria with high drain output: rule out bleeding or hypovolaemia before blaming the kidneys. Repeat Hb."
     elif a.wells_dvt_risk == "HIGH":
@@ -745,7 +963,7 @@ DEMO_SCRIPTS = {
         "Resp rate 22, sats 96 on room air, patient is alert",
         "Confirm"]},
     "P-22": {"scenario": "POST_OP", "turns": [
-        "Bed P-22, left calf 4 cm bigger than the right, tender along the deep veins, pitting oedema, urine output 90 ml in 6 hours, drain output 250 ml",
+        "Bed P-22, left calf 4 cm bigger than the right, tender along the deep veins, pitting oedema, urine output 90 ml in 6 hours, drain output 250 ml, NG output 450 ml",
         "BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert",
         "Confirm"]},
     "C-08": {"scenario": "CASUALTY", "turns": [
@@ -829,19 +1047,68 @@ def stage_for(post_op_day: Optional[int]) -> str:
     return "day 0-1" if post_op_day <= 1 else "day 2-3" if post_op_day <= 3 else "day 4-7" if post_op_day <= 7 else "day 8+"
 
 
-_BRIEF_WORDS = (r"\b(?:history|histories|brief|briefing|background|details?|summary|summari[sz]e|tell me about|"
-                r"who is|who's|case|patient info|itihaas|itihas|batao|bataiye|bataao)\b")
+# Ways a doctor asks for a patient's history: English, Hinglish / Telugu in Latin letters, and Hindi, Telugu,
+# Kannada and Tamil script (typed, or Wispr Flow). Indic words are matched without \b: their vowel signs are
+# not word characters to Python's regex, so a word boundary can fall inside a word.
+_BRIEF_WORDS = (r"\b(?:history|histories|hx|brief|briefing|background|details?|summary|summari[sz]e|overview|rundown|"
+                r"recap|handover|hand over|story|tell me about|what about|update on|what happened|what'?s going on|"
+                r"what is going on|who is|who's|case|patient info|watch (?:out )?for|"
+                r"itihaas|itihas|batao|bataiye|bataao|bata do|bataye|kahani|jankari|jaankari|kya hua|"
+                r"charitra|cheppu|cheppandi|gurinchi|vivaralu)\b"
+                r"|हिस्ट्री|इतिहास|बताओ|बताइए|बताइये|बताएं|जानकारी|कहानी|के बारे में"
+                r"|హిస్టరీ|చరిత్ర|చెప్పు|చెప్పండి|గురించి|వివరాలు"
+                r"|ಹಿಸ್ಟರಿ|ಇತಿಹಾಸ|ಹೇಳಿ|ஹிஸ்டரி|வரலாறு|சொல்லு|சொல்லுங்க")
 _ANY_BED = r"\b(?:bed\s*(?:number\s*|no\.?\s*)?)?([cp])\s*[-.]?\s*(\d{1,3})\b"
 _FILLER = r"\b(?:bed|number|no|please|the|of|for|in|on|give|me|patient|okay|ok|hey|now|next|go|to|wardy)\b"
 
+# "C" and "P" as they come out of speech recognition or Indic typing: "see 18", "सी 18", "సి 18", "पी-22".
+_BED_LETTER = [(r"(?:सी|సి|సీ|ಸಿ|ಸೀ|சி|சீ)", "c"), (r"(?:पी|పి|పీ|ಪಿ|ಪೀ|பி|பீ)", "p"), (r"\bbed\s+(?:see|sea)\b", "bed c")]
+# "see" / "sea" alone is read as C only when the doctor is asking for a history ("history of see 18"),
+# so "I'll see 2 more" is never taken for a bed.
+_SEE = (r"\b(?:see|sea)\b", "c")
+_INDIC_DIGITS = str.maketrans("०१२३४५६७८९౦౧౨౩౪౫౬౭౮౯೦೧೨೩೪೫೬೭೮೯", "0123456789" * 3)
+_BED_UNITS = {"zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+          "eight": 8, "nine": 9}
+_BED_TEENS = {"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+          "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_BED_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_NUM_WORDS = "|".join(list(_BED_UNITS) + list(_BED_TEENS) + list(_BED_TENS))
+
+
+def _words_to_bed_number(words: str) -> Optional[str]:
+    """'eighteen' -> '18', 'twenty two' -> '22', 'zero eight' / 'oh eight' -> '8'. None if it isn't a bed number."""
+    w = words.split()
+    if len(w) == 1:
+        n = _BED_UNITS.get(w[0], _BED_TEENS.get(w[0], _BED_TENS.get(w[0])))
+        return None if n is None or w[0] in ("zero", "oh") else str(n)
+    if len(w) == 2 and w[0] in _BED_TENS and w[1] in _BED_UNITS and w[1] not in ("zero", "oh"):
+        return str(_BED_TENS[w[0]] + _BED_UNITS[w[1]])
+    if len(w) == 2 and w[0] in ("zero", "oh") and w[1] in _BED_UNITS:
+        return str(_BED_UNITS[w[1]])
+    return None
+
+
+def _normalise_bed_words(t: str, asking: bool = False) -> str:
+    """Spoken or Indic-script bed names in the form the bed regex reads: 'see eighteen' -> 'c 18'."""
+    t = t.translate(_INDIC_DIGITS)
+    for pat, letter in _BED_LETTER + ([_SEE] if asking else []):
+        t = re.sub(pat + r"(?=\s*[-.]?\s*(?:\d|(?:" + _NUM_WORDS + r")\b))", f" {letter} ", t)
+
+    def num(m):
+        n = _words_to_bed_number(m.group(2))
+        return f"{m.group(1)} {n}" if n else m.group(0)
+    return re.sub(rf"\b([cp])\s*[-.]?\s*((?:{_NUM_WORDS})(?:\s+(?:{_NUM_WORDS}))?)\b", num, t)
+
 
 def briefing_target(text: str, current_bed: str) -> Optional[str]:
-    """Bed to brief on, or None. Asked for ("history of bed C-14", "brief me on P 8") or just a bed named on its
-    own ("Bed P-22"). Only call this when the turn carried no clinical values."""
-    t = text.lower()
+    """Bed to brief on, or None. Asked for ("history of bed C-14", "brief me on P 8", "C-18 ka history batao",
+    "सी 18 की हिस्ट्री बताओ") or just a bed named on its own ("Bed P-22"). Only call this when the turn carried
+    no clinical values."""
+    asking = bool(re.search(_BRIEF_WORDS, text.lower()))
+    t = _normalise_bed_words(text.lower(), asking)
     m = re.search(_ANY_BED, t)
     bed = f"{m.group(1).upper()}-{int(m.group(2)):02d}" if m else None
-    if re.search(_BRIEF_WORDS, t):
+    if asking:
         return bed or current_bed
     if bed:
         rest = re.sub(_FILLER, " ", re.sub(_ANY_BED, " ", t))
@@ -871,7 +1138,36 @@ def _cap(t: str) -> str:
     return t[:1].upper() + t[1:]
 
 
-def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
+# Clinical words in the histories and "watch for" notes that a translator could garble; a briefing in Telugu or
+# Hindi keeps them in English, as a doctor would say them. Only those present in the text are used.
+BRIEFING_KEEP_TERMS = [
+    "anastomotic leak", "anastomosis", "ileus", "flatus", "bilious", "faeculent", "pancreatic fistula", "fistula",
+    "drain fluid amylase", "serum amylase", "amylase", "sentinel bleed", "haemorrhage", "delayed gastric emptying",
+    "blood glucose", "sliding-scale insulin", "insulin", "metformin", "hip precautions", "dislocation",
+    "VTE prophylaxis", "sciatic nerve", "physiotherapy", "cholangitis", "liver abscess", "lactate",
+    "blood cultures", "antibiotics", "ultrasound", "LFTs", "lipase", "CURB-65", "urea", "bronchospasm", "COPD",
+    "wheeze", "wheezing", "consolidation", "chest X-ray", "haematocrit", "platelet count", "platelets",
+    "NS1", "NSAIDs", "dengue", "collection", "port sites", "clamp trial", "epidural", "spinal anaesthesia",
+    "general anaesthesia", "nil by mouth", "IV fluids", "IV antibiotics", "creatinine", "Doppler", "triage",
+]
+
+
+def briefing_keep_terms(bed: Dict, text: str) -> List[str]:
+    """Phrases in this briefing to keep in English when it is translated: the patient's name, operation,
+    diagnosis, drains, background and allergy, and the clinical words above that appear in the text."""
+    h = bed.get("history") or {}
+    if isinstance(h, str):
+        import json
+        h = json.loads(h)
+    own = [bed.get("patient_name"), bed.get("admitting_diagnosis"), h.get("procedure"), h.get("indication"),
+           h.get("anaesthesia"), *(h.get("comorbidities") or []), *(h.get("drains") or []), *(h.get("lines") or [])]
+    if (bed.get("allergies") or "None") != "None":
+        own.append(bed["allergies"])
+    low = text.lower()
+    return [t for t in dict.fromkeys(x for x in own + BRIEFING_KEEP_TERMS if x) if t.lower() in low]
+
+
+def briefing(bed: Dict, latest: Optional[Dict] = None, history: Optional[List[Dict]] = None) -> Dict:
     """Spoken history for a bed, plus on-screen sections and a 'watch for' teaching note."""
     h = bed.get("history") or {}
     if isinstance(h, str):
@@ -930,6 +1226,16 @@ def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
         last = f"NEWS2 {latest['news2_score']}, risk {bed.get('risk_level', '')}" + "".join(f", {x}" for x in flags if x)
         spoken.append(f"Last recorded: {last}.")
         sections.append(("Last recorded", last))
+    tr = trends(history or [])
+    said = trend_sentence(tr)
+    if said:
+        n = min(3, len(history))
+        spoken.append(f"Over the last {n} rounds, {said[:1].lower() + said[1:]}" if n > 2 else
+                      f"Since the previous round, {said[:1].lower() + said[1:]}")
+        sections.append(("Trend over the last rounds", said))
+        alert = trend_alert(tr, bed) if post_op else None
+        if alert:
+            spoken.append(f"Warning: {alert[:1].lower() + alert[1:]}")
     spoken.append("Ready for today's readings." if post_op else "Go ahead with the readings.")
 
     topic = h.get("procedure_key") or h.get("condition_key") or ""
@@ -941,4 +1247,151 @@ def briefing(bed: Dict, latest: Optional[Dict] = None) -> Dict:
             # what the teaching-notes library is asked for: the topic, or the operation as written
             "note_topic": topic or None, "note_asked_about": h.get("procedure") or bed.get("admitting_diagnosis"),
             "note_ward": bed.get("ward_type"), "note_stage": stage_for(pod) if post_op else "any",
-            "sections": [{"label": l, "text": t} for l, t in sections]}
+            "sections": [{"label": l, "text": t} for l, t in sections], "trends": tr}
+
+
+# ---------------------------------------------------------------------------
+# Ward questions: "who's sickest", "any alerts", "what's pending", "acknowledge P-22", "help".
+# Asked only of a turn that carries no clinical values, and checked before the history request,
+# because "who is" and "summary" also ask for one patient's history.
+# ---------------------------------------------------------------------------
+
+_WARD_INTENTS = [
+    ("handover", r"\b(?:hand ?over|hand-over|handoff|hand off|shift (?:summary|report|handover)|sign ?out|"
+                 r"night (?:summary|report)|end of (?:shift|duty) (?:summary|report))\b"),
+    ("drug", None),  # a drug named with an order or a question: see find_drugs()
+    ("allergy", r"\b(?:allerg(?:y|ies|ic)|drug reaction)\b"),
+    ("whatsapp", r"\b(?:whats ?app|watsapp|whatsup|what's app)\b|\bsend (?:the |this )?(?:alert|escalation|isbar)\b"),
+    ("ack", r"\b(?:acknowledge[sd]?|acknowledging|ack|accept(?:ed)? (?:the )?(?:alert|escalation)|alert (?:seen|noted)|"
+            r"i(?:'ll| will) (?:see|review) (?:him|her|them|the patient|bed)|on my way|coming to see)\b"),
+    ("alerts", r"\b(?:alerts|(?:any|open|the|pending|new) alert|escalations?|alarms?|any(?:one| one|body)? (?:red|critical|crashing|deteriorating)|"
+               r"who(?:'s| is)? (?:red|critical|crashing|deteriorating)|red beds?|amber beds?)\b"),
+    ("pending", r"\b(?:pending|outstanding|left to (?:do|see|round)|still to (?:do|see|round)|who(?:'s| is) left|"
+                r"what(?:'s| is) left|remaining|not (?:yet )?(?:seen|rounded)|to ?do list|unfinished)\b"),
+    ("sickest", r"\b(?:sickest|most (?:unwell|sick|ill|critical|serious)|worst|who (?:should|do) i see first|see first|"
+                r"priorit(?:y|ies|i[sz]e)|triage the ward|ward (?:summary|overview|status|round ?up|list)|"
+                r"(?:how is|how's) the ward|run (?:the|through the) (?:list|ward|beds)|list (?:the|all) (?:beds|patients)|"
+                r"all (?:beds|patients)|whole ward|sabse (?:bimar|serious|kharab|sick)|kaun sabse|"
+                r"evaru (?:ekkuva|serious))\b"),
+    ("help", r"^\s*(?:help|hello|hi|hey|hey wardy|ok wardy|wardy|what can (?:i|you) (?:say|do)|commands?|"
+             r"how (?:do|does) (?:i|this|it) work|what do i say)\W*$|\bwhat can (?:i|you) (?:say|do)\b|\bhelp me\b"),
+]
+
+
+def ward_intent(text: str) -> Optional[str]:
+    t = (text or "").lower().strip()
+    for name, pat in _WARD_INTENTS:
+        if name == "drug":
+            if find_drugs(t):
+                return name
+        elif re.search(pat, t):
+            return name
+    return None
+
+
+_RISK_ORDER = {"RED": 0, "AMBER": 1, "GREEN": 2}
+
+
+def sickest_first(beds: List[Dict]) -> List[Dict]:
+    """RED before AMBER before GREEN; within a colour, open alerts first, then the higher NEWS2."""
+    return sorted(beds, key=lambda b: (_RISK_ORDER.get(b.get("risk_level"), 3), -(b.get("open_escalations") or 0),
+                                       -(b.get("latest_news2") or 0), b["bed_id"]))
+
+
+HELP_TEXT = ("You can say: a bed's vitals, for example pulse 110, BP 100 by 70, sats 94 on room air. "
+             "Or: history of bed P-22. Why is C-08 red. Who is sickest. Any alerts. What is pending. "
+             "Acknowledge P-22. Can I give amoxicillin to C-14. Handover. Confirm, or cancel.")
+
+
+# ---------------------------------------------------------------------------
+# Drug safety: a drug the doctor is about to give, checked against the bed's recorded allergy and today's kidneys.
+# WardGuard never records or suggests an order; it only says whether something on record argues against it.
+# ---------------------------------------------------------------------------
+
+DRUG_CLASSES: Dict[str, List[str]] = {
+    "penicillin": ["penicillin", "amoxicillin", "amoxycillin", "amoxyclav", "amoxiclav", "co-amoxiclav", "augmentin",
+                   "ampicillin", "cloxacillin", "flucloxacillin", "piperacillin", "pip taz", "piptaz", "pip-taz", "tazobactam",
+                   "benzathine", "benzylpenicillin"],
+    "cephalosporin": ["ceftriaxone", "cefotaxime", "cefuroxime", "cefazolin", "cephalexin", "cefalexin", "cefixime",
+                      "cefoperazone", "ceftazidime", "cefepime", "cefpodoxime", "cefadroxil"],
+    "carbapenem": ["meropenem", "imipenem", "ertapenem"],
+    "sulfonamide": ["cotrimoxazole", "co-trimoxazole", "septran", "bactrim", "sulfamethoxazole", "sulfasalazine",
+                    "sulfadiazine", "trimethoprim-sulfamethoxazole"],
+    "nsaid": ["ibuprofen", "diclofenac", "ketorolac", "aspirin", "naproxen", "aceclofenac", "mefenamic acid",
+              "indomethacin", "etoricoxib", "piroxicam", "nimesulide", "combiflam", "voveran"],
+    "fluoroquinolone": ["ciprofloxacin", "levofloxacin", "ofloxacin", "moxifloxacin", "norfloxacin"],
+    "aminoglycoside": ["gentamicin", "amikacin", "tobramycin"],
+    "other": ["paracetamol", "acetaminophen", "dolo", "metronidazole", "vancomycin", "ondansetron", "pantoprazole",
+              "heparin", "enoxaparin", "insulin", "furosemide", "frusemide", "morphine", "tramadol", "azithromycin",
+              "clindamycin", "doxycycline", "linezolid", "metoclopramide", "tranexamic acid", "potassium chloride"],
+}
+_DRUG_TO_CLASS = {d: c for c, ds in DRUG_CLASSES.items() for d in ds}
+_DRUG_RE = re.compile(r"\b(" + "|".join(sorted((re.escape(d) for d in _DRUG_TO_CLASS), key=len, reverse=True)) + r")\b")
+# which recorded allergy words rule out (STOP) or call for care with (CAUTION) each drug class
+_ALLERGY_RULES = [
+    (r"penicillin|amoxi|ampicillin|augmentin|beta.?lactam", {"penicillin": "STOP", "cephalosporin": "CAUTION", "carbapenem": "CAUTION"}),
+    (r"cephalosporin|ceftriaxone|cef", {"cephalosporin": "STOP", "penicillin": "CAUTION"}),
+    (r"sulfa|sulpha|sulphonamide|sulfonamide|septran|cotrimoxazole|bactrim", {"sulfonamide": "STOP"}),
+    (r"nsaid|aspirin|ibuprofen|diclofenac", {"nsaid": "STOP"}),
+    (r"quinolone|ciprofloxacin|levofloxacin", {"fluoroquinolone": "STOP"}),
+    (r"carbapenem|meropenem", {"carbapenem": "STOP"}),
+]
+_CLASS_NAME = {"penicillin": "a penicillin", "cephalosporin": "a cephalosporin", "carbapenem": "a carbapenem",
+               "sulfonamide": "a sulfonamide (sulfa drug)", "nsaid": "an NSAID", "fluoroquinolone": "a fluoroquinolone",
+               "aminoglycoside": "an aminoglycoside", "other": ""}
+
+
+def find_drugs(text: str) -> List[str]:
+    """Drug names in what was said, in order, each once: 'start amoxicillin 1 g IV' -> ['amoxicillin']."""
+    out: List[str] = []
+    for m in _DRUG_RE.finditer((text or "").lower()):
+        if m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def drug_check(drugs: List[str], allergies: str, aki: bool = False) -> List[Dict]:
+    """One verdict per drug: STOP (the recorded allergy rules it out), CAUTION, or OK, with the reason in words."""
+    alg = (allergies or "").strip()
+    alg_l = alg.lower()
+    none = alg_l in ("", "none", "nkda", "no known allergies", "nil")
+    out = []
+    for d in drugs:
+        cls = _DRUG_TO_CLASS.get(d, "other")
+        level, reasons = "OK", []
+        if not none:
+            if re.search(r"\b" + re.escape(d) + r"\b", alg_l):
+                level = "STOP"; reasons.append(f"allergic to {d} itself")
+            for pat, rule in _ALLERGY_RULES:
+                if re.search(pat, alg_l) and cls in rule:
+                    lv = rule[cls]
+                    if lv == "STOP":
+                        level = "STOP"; reasons.append(f"allergic to {alg.lower()}, and {d} is {_CLASS_NAME[cls]}")
+                    elif level != "STOP":
+                        level = "CAUTION"
+                        reasons.append(f"allergic to {alg.lower()}; {d} is {_CLASS_NAME[cls]}, and a few people with that "
+                                       "allergy react to it too. Check what the reaction was before giving it")
+        if cls == "nsaid" and aki:
+            if level == "OK":
+                level = "CAUTION"
+            reasons.append("the AKI flag is on for this bed: NSAIDs can make the kidneys worse")
+        if cls == "aminoglycoside" and aki:
+            if level == "OK":
+                level = "CAUTION"
+            reasons.append("the AKI flag is on: aminoglycosides are kidney-toxic, so dose by level and check creatinine")
+        out.append({"drug": d, "class": cls, "level": level, "reasons": reasons})
+    return out
+
+
+def drug_sentence(bed_id: str, name: str, allergies: str, checks: List[Dict]) -> str:
+    alg = allergies if (allergies or "").strip().lower() not in ("", "none") else "none recorded"
+    parts = []
+    for c in checks:
+        if c["level"] == "STOP":
+            parts.append(f"Stop. Do not give {c['drug']}: Bed {bed_id}, {name}, is " + "; ".join(c["reasons"]) +
+                         ". Ask the senior for an alternative.")
+        elif c["level"] == "CAUTION":
+            parts.append(f"Caution with {c['drug']}: " + "; ".join(c["reasons"]) + ".")
+        else:
+            parts.append(f"No conflict on record for {c['drug']} in Bed {bed_id} (allergies: {alg}).")
+    return " ".join(parts) + " WardGuard does not record orders: write it on the drug chart."
