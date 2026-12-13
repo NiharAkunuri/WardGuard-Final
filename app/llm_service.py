@@ -500,3 +500,33 @@ def teaching_note(asked_about: str, ward: Optional[str], stage: str, names: Iter
         out.note = cleaned
         out.topic = re.sub(r"[^a-z0-9_]+", "_", out.topic.lower()).strip("_") or "unknown"
     return out, public(rec)
+
+
+# ------------------------------------------------------------------ district profile (NFHS-5)
+# Claude sees only a district's published survey figures and the list of checks WardGuard can run. No patient data.
+
+class DistrictCheck(BaseModel):
+    check: Literal["glucose", "hypertension", "haemoglobin"]
+    wards: List[Literal["CASUALTY", "POST_OP"]]
+    why: str = Field(description="One sentence naming the district figure and India's figure that justify the check.")
+
+
+class DistrictChecks(BaseModel):
+    checks: List[DistrictCheck]
+
+
+DISTRICT_SYSTEM = """You help an Indian hospital tune its bedside ward rounds to the health of the district it serves.
+Input JSON: "district", "state", "level" ("district", or "state" when only state figures exist), "figures" (NFHS-5
+2019-21 survey percentages for the population, each with India's value), and "available_checks" (the only checks
+the app can run, with the wards each can run on and what triggers an alert).
+Choose which available checks to add, and on which wards (CASUALTY, POST_OP), for patients from this population.
+Add a check only when the district's figures give a real reason: a burden clearly above India's, or high enough in
+absolute terms to matter for surgical or emergency patients (for example undiagnosed diabetes raising the risk of
+post-operative hyperglycaemia and wound infection). Use only the figures given; do not add facts or numbers.
+Each "why" is one short sentence that quotes the district's figure and India's. Return an empty list if nothing
+is warranted. You cannot change the thresholds."""
+
+
+def district_checks(payload: Dict) -> Tuple[Optional[DistrictChecks], Dict]:
+    out, rec = _send("Choose district checks", DISTRICT_SYSTEM, payload, DistrictChecks, effort="low", max_tokens=2000)
+    return out, public(rec)

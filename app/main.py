@@ -19,10 +19,11 @@ from pydantic import ValidationError
 
 from . import clinical_engine as engine
 from . import database as db
+from . import district_profile as district
 from . import llm_service as llm
 from . import voice_service as voice
 from . import whatsapp_service as wa
-from .schemas import (RANGES, WhatsAppConfig, BedRequest, ClinicalFields, ConfirmRequest, KeyRequest, ModelRequest, NoteLookupRequest,
+from .schemas import (RANGES, WhatsAppConfig, BedRequest, ClinicalFields, ConfirmRequest, DistrictProfileRequest, KeyRequest, ModelRequest, NoteLookupRequest,
                       NoteReviewRequest, TTSRequest, TurnRequest, VteHistoryRequest)
 
 log = logging.getLogger("wardguard")
@@ -32,6 +33,7 @@ STATIC = Path(__file__).parent / "static"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()
+    _load_district_profile()
     task = asyncio.create_task(_escalation_watch())
     yield
     task.cancel()
@@ -94,6 +96,59 @@ def dashboard():
 
 
 # ------------------------------------------------------------------ config
+
+# ------------------------------------------------------------------ district profile (NFHS-5)
+
+def _load_district_profile() -> None:
+    raw = db.get_setting("district_profile")
+    try:
+        district.set_active(json.loads(raw) if raw else None)
+    except ValueError:
+        district.set_active(None)
+
+
+@app.get("/api/district-profile")
+def get_district_profile():
+    return {"profile": district.active()}
+
+
+@app.get("/api/districts")
+def find_districts(q: str = ""):
+    return district.search(q) if len(q.strip()) >= 2 else []
+
+
+@app.post("/api/district-profile")
+def set_district_profile(req: DistrictProfileRequest):
+    """Look the district up in NFHS-5, choose the extra round checks (Claude if asked and set up, otherwise the
+    fixed rule) and turn them on for every new round. Only the district's survey figures go to Claude."""
+    row = district.find_district(req.district, req.state)
+    if not row:
+        raise HTTPException(404, f"No NFHS-5 figures for '{req.district}'. Try the district's name as in the 2019-21 survey.")
+    claude = None
+    selection, chosen_by, model = district.rule_selection(row), "rule", None
+    if req.use_claude and llm.enabled():
+        payload = {"district": row.get("district"), "state": row.get("state"), "level": row.get("level"),
+                   "figures": district.comparison(row),
+                   "available_checks": {k: {"name": c["name"], "wards": c["wards"], "alert": c["alert"]}
+                                        for k, c in district.CHECKS.items()}}
+        out, claude = llm.district_checks(payload)
+        if out is not None:
+            selection = [c.model_dump() for c in out.checks]
+            chosen_by, model = "claude", llm.model()
+    profile = district.build(row, selection, chosen_by, model)
+    db.set_setting("district_profile", json.dumps(profile, ensure_ascii=False))
+    district.set_active(profile)
+    log.info("District profile set: %s, checks %s (chosen by %s)", profile["district"] or profile["state"],
+             [c["check"] for c in profile["checks"]], chosen_by)
+    return {"profile": profile, "claude": claude}
+
+
+@app.delete("/api/district-profile")
+def clear_district_profile():
+    db.set_setting("district_profile", None)
+    district.set_active(None)
+    return {"profile": None}
+
 
 @app.get("/api/config/status")
 def config_status():
@@ -673,7 +728,7 @@ _NUMBER_WORD = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|te
                           r"ninety|hundred)\b", re.I)
 _CLINICAL_WORD = re.compile(r"\b(?:pulse|heart|bp|pressure|sats?|saturation|spo2|oxygen|resp|breath|temp|fever|febrile|"
                             r"afebrile|urine|drain|ng|aspirate|gcs|alert|confus|drows|guard|rigid|distend|calf|swell|"
-                            r"clammy|tachy|brady|hypo|hyper)", re.I)
+                            r"clammy|tachy|brady|hypo|hyper|sugar|glucose|grbs|haemoglobin|hemoglobin)", re.I)
 
 
 def _claude_pass(text: str, bed: Dict, scenario: str, already: Dict) -> Optional[Dict]:

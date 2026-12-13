@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS clinical_entries (
     drain_output_ml INTEGER CHECK(drain_output_ml IS NULL OR drain_output_ml BETWEEN 0 AND 5000),
     ng_output_ml INTEGER CHECK(ng_output_ml IS NULL OR ng_output_ml BETWEEN 0 AND 5000),
     dvt_signs INTEGER NOT NULL DEFAULT 0 CHECK(dvt_signs IN (0, 1)),
+    glucose_mg_dl INTEGER CHECK(glucose_mg_dl IS NULL OR glucose_mg_dl BETWEEN 20 AND 600),
+    hb_g_dl REAL CHECK(hb_g_dl IS NULL OR hb_g_dl BETWEEN 2.0 AND 25.0),
     news2_score INTEGER CHECK(news2_score IS NULL OR news2_score BETWEEN 0 AND 20),
     qsofa_score INTEGER CHECK(qsofa_score IS NULL OR qsofa_score BETWEEN 0 AND 3),
     wells_dvt_risk TEXT CHECK(wells_dvt_risk IS NULL OR wells_dvt_risk IN ('LOW', 'MODERATE', 'HIGH')),
@@ -61,6 +63,12 @@ CREATE TABLE IF NOT EXISTS clinical_entries (
     confirmed_by_voice INTEGER NOT NULL DEFAULT 0 CHECK(confirmed_by_voice IN (0, 1)),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CHECK(systolic_bp IS NULL OR diastolic_bp IS NULL OR systolic_bp > diastolic_bp)
+);
+
+-- Hospital settings that survive a restart (the district profile). Not patient data.
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS escalations (
@@ -126,7 +134,7 @@ ENTRY_COLUMNS = [
     "respiration_rate", "spo2_percent", "on_supplemental_o2", "systolic_bp", "diastolic_bp",
     "pulse_rate", "temperature_c", "consciousness_acvpu", "gcs_score", "urine_output_6h_ml",
     "skin_status", "hydration_status", "abdomen_flags", "drain_output_ml", "ng_output_ml",
-    "dvt_signs",
+    "dvt_signs", "glucose_mg_dl", "hb_g_dl",
 ]
 
 SEED_BEDS = [
@@ -229,6 +237,21 @@ _version_lock = threading.Lock()
 _version = 1
 
 
+def get_setting(key: str) -> Optional[str]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_setting(key: str, value: Optional[str]) -> None:
+    with transaction() as conn:
+        if value is None:
+            conn.execute("DELETE FROM settings WHERE key=?", (key,))
+        else:
+            conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (key, value))
+
+
 def bump_version() -> int:
     global _version
     with _version_lock:
@@ -305,6 +328,12 @@ def init_db() -> None:
             # Databases created before auto-escalation: who the alert is with, and where it went next.
             conn.execute("ALTER TABLE escalations ADD COLUMN level TEXT NOT NULL DEFAULT 'senior_resident'")
             conn.execute("ALTER TABLE escalations ADD COLUMN escalated_to INTEGER")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(clinical_entries)")}
+        if "glucose_mg_dl" not in cols:
+            # Databases created before the district-profile checks: bedside sugar and haemoglobin.
+            conn.execute("ALTER TABLE clinical_entries ADD COLUMN glucose_mg_dl INTEGER "
+                         "CHECK(glucose_mg_dl IS NULL OR glucose_mg_dl BETWEEN 20 AND 600)")
+            conn.execute("ALTER TABLE clinical_entries ADD COLUMN hb_g_dl REAL CHECK(hb_g_dl IS NULL OR hb_g_dl BETWEEN 2.0 AND 25.0)")
         if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
             _seed(conn)
         _seed_teaching(conn)

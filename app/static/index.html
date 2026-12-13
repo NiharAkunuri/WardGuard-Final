@@ -287,6 +287,11 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
   <select id="cModel" aria-label="Claude model"></select>
   <div class="hint" id="cKeyState" style="margin-top:6px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="cClear">Remove Claude key</button><button class="btn ghost" id="notesBtn">📚 Teaching notes</button><button class="btn ghost" id="sentBtn">Sent to Claude log</button><button class="btn" id="cSave">Save Claude key</button></div>
+  <h4>District profile (NFHS-5)</h4>
+  <p class="hint" style="margin:0">Set the district your hospital serves. WardGuard looks up its NFHS-5 (2019-21) survey figures, compares them with India's, and adds checks to the round: bedside blood sugar (target 140 to 180 mg/dl), severe BP, post-op haemoglobin. A value outside the limit alerts the senior resident. With Claude set up, Claude chooses the checks from the district's figures only (no patient data); otherwise a fixed rule does.</p>
+  <input id="dName" list="dList" placeholder="District, e.g. East Godavari" autocomplete="off"><datalist id="dList"></datalist>
+  <div class="hint" id="dState" style="margin-top:6px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="dClear">Turn off</button><button class="btn" id="dSave">Set district</button></div>
   <h4>WhatsApp alerts</h4>
   <p class="hint" style="margin:0">Every AMBER or RED alert is written as a WhatsApp message (ISBAR, initials only, never the full name). With no API set up, one tap on <b>Send on WhatsApp</b> opens it addressed to the on-call number. Add the WhatsApp Cloud API (or Twilio) and it goes out by itself the moment the round is confirmed, and to the consultant if nobody acknowledges. Kept in server memory only.</p>
   <input id="waSenior" placeholder="Senior resident WhatsApp number, e.g. +91 98765 43210" autocomplete="off">
@@ -841,6 +846,19 @@ $('cSave').onclick=async()=>{const k=$('cKeyIn').value.trim();if(!k)return;$('cK
   try{const r=await api('/api/config/claude-key',{method:'POST',body:JSON.stringify({api_key:k})});$('cKeyIn').value='';await loadConfig();
     const c=r.claude_key_check||{};if(c.ok)toast('Claude key checked and active');else{toast(c.message||'Claude key saved');$('cKeyState').textContent=c.message}}
   catch(e){await loadConfig();$('cKeyState').textContent='✕ '+e.message;$('cKeyState').style.color='var(--red)';toast('Key rejected')}};
+// ---------------- district profile (NFHS-5)
+function districtHtml(p){if(!p)return 'No district set: the round asks only the standard checks.';
+  const F=p.figures||{},f=k=>F[k]?`${F[k].value}% (India ${F[k].india}%)`:'n/a';
+  return `<b>${esc(p.district||p.state)}</b>${p.district?', '+esc(p.state):' (state figures)'} · checks chosen by ${p.chosen_by==='claude'?'Claude':'the fixed rule'}<br>`+
+    `High sugar: women ${f('sugar_w')}, men ${f('sugar_m')}. High BP: women ${f('bp_w')}, men ${f('bp_m')}. Anaemia (women): ${f('anaemia_w')}.`+
+    (p.checks.length?'<ul style="margin:4px 0 0 18px;padding:0">'+p.checks.map(c=>`<li><b>${esc(c.name)}</b> (${c.wards.map(w=>w==='POST_OP'?'post-op':'casualty').join(', ')}): ${esc(c.alert)}<br><span class="hint">${esc(c.why)}</span></li>`).join('')+'</ul>':'<br>No extra checks needed for this district.')}
+async function loadDistrict(){try{const r=await api('/api/district-profile');$('dState').innerHTML=districtHtml(r.profile)}catch(e){}}
+$('dName').oninput=async()=>{const q=$('dName').value.trim();if(q.length<2)return;try{const l=await api('/api/districts?q='+encodeURIComponent(q));$('dList').innerHTML=l.map(x=>`<option value="${esc(x.district)}">${esc(x.state)}</option>`).join('')}catch(e){}};
+$('dSave').onclick=async()=>{const d=$('dName').value.trim();if(!d)return;$('dState').textContent='Looking up NFHS-5 and choosing checks…';
+  try{const r=await api('/api/district-profile',{method:'POST',body:JSON.stringify({district:d})});$('dState').innerHTML=districtHtml(r.profile);toast('District set: '+(r.profile.district||r.profile.state))}
+  catch(e){$('dState').textContent='✕ '+e.message}};
+$('dClear').onclick=async()=>{await api('/api/district-profile',{method:'DELETE'});await loadDistrict();toast('District checks off')};
+loadDistrict();
 $('cClear').onclick=async()=>{await api('/api/config/claude-key',{method:'DELETE'});await loadConfig();toast('Claude key removed')};
 $('cModel').onchange=async()=>{try{await api('/api/config/claude-model',{method:'POST',body:JSON.stringify({model:$('cModel').value})});await loadConfig();toast('Model: '+S.config.claude_model_name)}catch(e){toast(e.message)}};
 function noteCard(n){

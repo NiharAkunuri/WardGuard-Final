@@ -3,6 +3,8 @@
 *.db-wal
 *.db-shm
 data/
+# NFHS-5 survey figures shipped with the app (not a database)
+!app/data/
 __pycache__/
 .pytest_cache/
 .venv/

@@ -23,6 +23,8 @@ RANGES = {
     "drain_output_ml": ("drain output", 0, 5000),
     "ng_output_ml": ("NG output", 0, 5000),
     "calf_diff_cm": ("calf circumference difference", 0, 15),
+    "glucose_mg_dl": ("blood sugar", 20, 600),
+    "hb_g_dl": ("haemoglobin", 2.0, 25.0),
 }
 
 ABDOMEN_FLAGS = {"guarding", "rigidity", "distension", "free_fluid", "rebound_tenderness"}
@@ -53,6 +55,9 @@ class ClinicalFields(BaseModel):
     drain_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     ng_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     dvt_signs: Optional[bool] = None
+    # District-profile checks (app/district_profile.py)
+    glucose_mg_dl: Optional[int] = Field(None, ge=20, le=600)  # bedside finger-prick sugar
+    hb_g_dl: Optional[float] = Field(None, ge=2.0, le=25.0)
     # Wells DVT criteria (see clinical_engine.WELLS_CRITERIA)
     calf_diff_cm: Optional[float] = Field(None, ge=0, le=15)  # cm bigger than the other calf
     wells_deep_vein_tenderness: Optional[bool] = None
@@ -114,6 +119,12 @@ class WhatsAppConfig(BaseModel):
     meta_token: Optional[str] = Field(None, max_length=600)
     meta_phone_id: Optional[str] = Field(None, max_length=30)
     meta_template: Optional[str] = Field(None, max_length=100)
+
+
+class DistrictProfileRequest(BaseModel):
+    district: str = Field(..., min_length=2, max_length=80)
+    state: Optional[str] = Field(None, max_length=80)
+    use_claude: bool = True  # let Claude pick the checks from the district's figures; falls back to the fixed rule
 
 
 class ModelRequest(BaseModel):

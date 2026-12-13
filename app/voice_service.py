@@ -369,6 +369,18 @@ _TERMS += [
     (r"paralysis or plaster", "paralysis or plaster", "పెరాలిసిస్ ఆర్ ప్లాస్టర్", "पैरालिसिस या प्लास्टर"),
     (r"\bbedridden\b", "bedridden", "బెడ్‌రిడెన్", "बेडरिडन"),
     (r"previous DVT", "previous D V T", "ప్రీవియస్ డి వి టి", "प्रीवियस डी वी टी"),
+    # district-profile checks (district_profile.py)
+    (r"bedside blood sugar", "bedside blood sugar", "బెడ్‌సైడ్ బ్లడ్ షుగర్", "बेडसाइड ब्लड शुगर"),
+    (r"[Vv]ery high blood sugar", "very high blood sugar", "వెరీ హై బ్లడ్ షుగర్", "वेरी हाई ब्लड शुगर"),
+    (r"[Hh]igh blood sugar", "high blood sugar", "హై బ్లడ్ షుగర్", "हाई ब्लड शुगर"),
+    (r"blood sugar", "blood sugar", "బ్లడ్ షుగర్", "ब्लड शुगर"),
+    (r"\bsugar\b", "sugar", "షుగర్", "शुगर"),
+    (r"\b[Hh]ypoglycaemia\b", "hypoglycaemia", "హైపోగ్లైసీమియా", "हाइपोग्लाइसीमिया"),
+    (r"[Ss]evere hypertension", "severe hypertension", "సివియర్ హైపర్‌టెన్షన్", "सीवियर हाइपरटेंशन"),
+    (r"[Ll]ow haemoglobin", "low haemoglobin", "లో హీమోగ్లోబిన్", "लो हीमोग्लोबिन"),
+    (r"\bhaemoglobin\b", "haemoglobin", "హీమోగ్లోబిన్", "हीमोग्लोबिन"),
+    (r"\bmg/dl\b", "milligrams per decilitre", "మిల్లీగ్రాములు పర్ డెసిలీటర్", "मिलीग्राम प्रति डेसीलीटर"),
+    (r"\bg/dl\b", "grams per decilitre", "గ్రాములు పర్ డెసిలీటర్", "ग्राम प्रति डेसीलीटर"),
     (r"alternative diagnosis likely", "alternative diagnosis likely", "ఆల్టర్నేటివ్ డయాగ్నోసిస్ లైక్లీ", "ऑल्टरनेटिव डायग्नोसिस लाइकली"),
 ]
 # Longest phrase first, so "cold clammy skin" or "systolic BP" is kept whole before "BP" alone is.

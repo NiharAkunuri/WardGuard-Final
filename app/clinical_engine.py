@@ -17,6 +17,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from . import district_profile
+
 # ---------------------------------------------------------------------------
 # 1. Parser
 # ---------------------------------------------------------------------------
@@ -112,6 +114,7 @@ _NUMERIC_PATTERNS = [
     ("ng_output_ml", r"\b(?:ng(?:\s*tube)?(?:\s*output)?|nasogastric(?:\s*(?:tube|output|aspirate))?|ryles?(?:\s*tube)?(?:\s*output)?)\b" + _FILL + _NUM4),
     ("drain_output_ml", r"\bdrains?(?:\s*output)?\b" + _FILL + _NUM4),
     ("urine_output_6h_ml", r"\b(?:urine(?:\s*output)?|u\.?o\.?p?|urine\s*was)\b" + _FILL + _NUM4),
+    ("glucose_mg_dl", r"\b(?:grbs|cbg|rbs|fbs|gbs|blood\s*sugar|sugar(?:\s*level)?|glucose|finger[\s-]*prick(?:\s*sugar)?|glucometer(?:\s*reading)?)\b" + _FILL + r"(\d{2,3})\b"),
     ("gcs_score", r"\bgcs\b" + _FILL + r"(\d{1,2})"),
     ("respiration_rate", r"\b(?:resp(?:iratory|iration)?(?:\s*rate)?|rr|breathing\s*rate|respirations?)\b" + _FILL + _NUM),
     ("pulse_rate", r"\b(?:pulse(?:\s*rate)?|heart\s*rate|hr|pr|heartbeat|nabz)\b" + _FILL + _NUM),
@@ -298,6 +301,12 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
             continue
         res.fields[name] = int(round(float(m.group(1))))
         res.evidence[name] = m.group(0).strip()
+        work = _blank(work, m.span())
+
+    m = re.search(r"\b(?:hb|haemoglobin|hemoglobin|hgb)\b" + _FILL + r"(\d{1,2}(?:\.\d)?)\b", work)
+    if m:
+        res.fields["hb_g_dl"] = float(m.group(1))
+        res.evidence["hb_g_dl"] = m.group(0).strip()
         work = _blank(work, m.span())
 
     _parse_temperature(work, res)
@@ -614,6 +623,7 @@ SPOKEN_NAMES = {
     "dvt_signs": "a calf check",
     "calf_diff_cm": "calf circumference difference", "wells_pitting_oedema": "pitting oedema",
     "wells_deep_vein_tenderness": "deep-vein tenderness",
+    "glucose_mg_dl": "bedside blood sugar", "hb_g_dl": "haemoglobin",
     "vte_history": "DVT history: previous DVT, active cancer, paralysis or plaster, or bedridden",
 }
 
@@ -639,6 +649,7 @@ class Assessment:
     wells_note: str = ""
     trends: List[Dict] = field(default_factory=list)
     sepsis_screen: bool = False  # possible sepsis on the bedside screen, below the qSOFA alert
+    district_flags: List[str] = field(default_factory=list)  # district-profile checks this round broke (district_profile)
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -654,6 +665,7 @@ def needs_vte_history(scenario: str, f: Dict, vte_reviewed: bool) -> bool:
 
 def missing_fields(scenario: str, f: Dict, vte_reviewed: bool = True) -> List[str]:
     miss = [k for k in REQUIRED[scenario] if f.get(k) in (None, "")]
+    miss += [k for k in district_profile.required_fields(scenario) if f.get(k) is None]  # set by the hospital's district
     if f.get("dvt_signs"):
         miss += [k for k in DVT_DETAILS if f.get(k) is None]
     if needs_vte_history(scenario, f, vte_reviewed):
@@ -734,6 +746,14 @@ def assess(f: Dict, scenario: str, bed: Dict, history: Optional[List[Dict]] = No
     elif postop:
         risk = "AMBER"; reasons.append("Post-op red flag")
 
+    # District-profile checks (NFHS-5): high sugar or severe BP alerts the senior resident; very high or low is RED.
+    dflags = district_profile.evaluate(f, scenario)
+    for sev, why in dflags:
+        if sev == "RED" and risk != "RED":
+            risk = "RED"
+        elif risk == "GREEN":
+            risk = "AMBER"
+
     sepsis = q is not None and q >= 2
     screen = possible_sepsis(f)
     if sepsis:
@@ -749,11 +769,13 @@ def assess(f: Dict, scenario: str, bed: Dict, history: Optional[List[Dict]] = No
     if clammy:
         reasons.append("Cold clammy skin (shock)")
     reasons.extend(p for p in postop if p not in reasons)
+    reasons.extend(why for _, why in dflags if why not in reasons)
     if not reasons:
         reasons.append(f"NEWS2 {news2}: low risk" if news2 is not None else "Incomplete data")
 
     a = Assessment(news2, breakdown, any3, q, sepsis, f.get("gcs_score"), wells, aki, abd,
-                   postop, risk, reasons, "", [], trends=tr, sepsis_screen=bool(screen) and not sepsis)
+                   postop, risk, reasons, "", [], trends=tr, sepsis_screen=bool(screen) and not sepsis,
+                   district_flags=[why for _, why in dflags])
     if wb is not None:
         a.wells_score, a.wells_breakdown = sum(wb.values()), wb
         if f.get("dvt_signs") and f.get("calf_diff_cm") is None:
@@ -804,6 +826,10 @@ def fmt_vitals(f: Dict) -> str:
         parts.append(acvpu[f["consciousness_acvpu"]])
     if f.get("gcs_score") is not None:
         parts.append(f"GCS {f['gcs_score']}")
+    if f.get("glucose_mg_dl") is not None:
+        parts.append(f"sugar {f['glucose_mg_dl']}")
+    if f.get("hb_g_dl") is not None:
+        parts.append(f"Hb {f['hb_g_dl']:g}")
     return ", ".join(parts)
 
 
@@ -851,6 +877,8 @@ def readback(bed_id: str, f: Dict, a: Assessment, scenario: str) -> str:
         scores += ", Wells DVT high"
     if a.aki_flag:
         scores += ", AKI flag on"
+    for flag in a.district_flags:  # district-profile checks, e.g. "high blood sugar 236 mg/dl (target 140–180)"
+        scores += ", " + flag[:1].lower() + flag[1:]
     action = "escalate and log to HIS" if a.risk in ("AMBER", "RED") else "log to HIS"
     change = trend_sentence(a.trends, since_last=True)
     change = f" Since the last round, {change[:1].lower() + change[1:]}" if change else ""
@@ -904,6 +932,7 @@ def pending_labs(a: Assessment, f: Dict) -> List[str]:
         labs += ["Hb (repeat)", "Coagulation profile"]
     if (f.get("ng_output_ml") or 0) >= 400:
         labs += ["Serum electrolytes"]
+    labs += district_profile.labs_for(a.district_flags)
     if not labs and a.risk != "GREEN":
         labs = ["CBC", "Renal function tests"]
     return list(dict.fromkeys(labs))
@@ -973,6 +1002,13 @@ DEMO_SCRIPTS = {
     "P-15": {"scenario": "POST_OP", "turns": [
         "Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air",
         "Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml",
+        "Confirm"]},
+    # District profile demo (set the district to East Godavari first): the extra finger-prick sugar is asked for,
+    # and 236 mg/dl, above the 140-180 target, turns a GREEN round AMBER and alerts the senior resident.
+    "P-19": {"scenario": "POST_OP", "turns": [
+        "Bed P-19, BP 136 by 84, pulse 86, resp rate 16, sats 97 on room air, temp 99, alert",
+        "Urine output 380 ml in 6 hours, no calf swelling, no DVT risk factors",
+        "Sugar 236, Hb 11.2",
         "Confirm"]},
 }
 
